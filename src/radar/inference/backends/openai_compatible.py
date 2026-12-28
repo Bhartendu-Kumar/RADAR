@@ -2,22 +2,20 @@
 
 from __future__ import annotations
 
-import asyncio
-import json
 import os
-import re
 from dataclasses import dataclass
 from math import exp, isfinite
-from typing import Any
-from urllib.parse import urlparse
+from typing import Any, Literal
 
 from radar.errors import InferenceError, ValidationError
+from radar.inference.backends._http import (
+    import_httpx,
+    request_json,
+    validate_base_url,
+    validate_environment_name,
+    validate_http_controls,
+)
 from radar.inference.types import GenerationConfig, InferenceOutput, InferenceRequest
-
-_MAX_RESPONSE_BYTES = 16 * 1024 * 1024
-_MAX_RETRY_DELAY_SECONDS = 60.0
-_LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
-_ENVIRONMENT_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 
 @dataclass(frozen=True, slots=True)
@@ -25,6 +23,7 @@ class OpenAICompatibleConfig:
     """Connection settings that contain references to secrets, never secret values."""
 
     model: str
+    provider: str = "openai_compatible"
     base_url: str = "https://api.openai.com/v1"
     api_key_env: str | None = "OPENAI_API_KEY"
     organization_env: str | None = None
@@ -33,52 +32,34 @@ class OpenAICompatibleConfig:
     retry_backoff_seconds: float = 1.0
     request_logprobs: bool = True
     top_logprobs: int = 5
+    max_tokens_field: Literal["max_tokens", "max_completion_tokens"] = "max_tokens"
+    logprob_format: Literal["openai", "legacy"] = "openai"
+    seed_supported: bool = True
+    send_temperature: bool = True
 
     def __post_init__(self) -> None:
         if not isinstance(self.model, str) or not self.model.strip():
             raise ValidationError("backend.model must be a nonempty string")
-        if not isinstance(self.base_url, str) or not self.base_url.strip():
-            raise ValidationError("backend.base_url must be a nonempty URL")
-        parsed = urlparse(self.base_url)
         if (
-            parsed.scheme not in {"http", "https"}
-            or not parsed.hostname
-            or parsed.username is not None
-            or parsed.password is not None
-            or parsed.query
-            or parsed.fragment
+            not isinstance(self.provider, str)
+            or not self.provider
+            or any(
+                character not in "abcdefghijklmnopqrstuvwxyz0123456789_"
+                for character in self.provider
+            )
         ):
-            raise ValidationError("backend.base_url must be a plain HTTP(S) origin or path")
-        if parsed.scheme != "https" and parsed.hostname not in _LOCAL_HOSTS:
-            raise ValidationError("non-local OpenAI-compatible endpoints must use HTTPS")
+            raise ValidationError("backend provider name is invalid")
         for value, name in (
             (self.api_key_env, "backend.api_key_env"),
             (self.organization_env, "backend.organization_env"),
         ):
-            if value is not None and (
-                not isinstance(value, str) or _ENVIRONMENT_NAME.fullmatch(value) is None
-            ):
-                raise ValidationError(f"{name} must be an environment variable name or null")
-        if (
-            isinstance(self.timeout_seconds, bool)
-            or not isinstance(self.timeout_seconds, (int, float))
-            or not isfinite(float(self.timeout_seconds))
-            or not 0.1 <= float(self.timeout_seconds) <= 3600.0
-        ):
-            raise ValidationError("backend.timeout_seconds must lie in [0.1, 3600]")
-        if (
-            isinstance(self.max_retries, bool)
-            or not isinstance(self.max_retries, int)
-            or not 0 <= self.max_retries <= 10
-        ):
-            raise ValidationError("backend.max_retries must lie between 0 and 10")
-        if (
-            isinstance(self.retry_backoff_seconds, bool)
-            or not isinstance(self.retry_backoff_seconds, (int, float))
-            or not isfinite(float(self.retry_backoff_seconds))
-            or not 0.0 <= float(self.retry_backoff_seconds) <= 60.0
-        ):
-            raise ValidationError("backend.retry_backoff_seconds must lie in [0, 60]")
+            validate_environment_name(value, name)
+        base_url = validate_base_url(self.base_url, "backend.base_url")
+        timeout, retries, backoff = validate_http_controls(
+            self.timeout_seconds,
+            self.max_retries,
+            self.retry_backoff_seconds,
+        )
         if not isinstance(self.request_logprobs, bool):
             raise ValidationError("backend.request_logprobs must be Boolean")
         if (
@@ -87,13 +68,20 @@ class OpenAICompatibleConfig:
             or not 1 <= self.top_logprobs <= 20
         ):
             raise ValidationError("backend.top_logprobs must lie between 1 and 20")
-        object.__setattr__(self, "base_url", self.base_url.rstrip("/"))
-        object.__setattr__(self, "timeout_seconds", float(self.timeout_seconds))
-        object.__setattr__(
-            self,
-            "retry_backoff_seconds",
-            float(self.retry_backoff_seconds),
-        )
+        if self.max_tokens_field not in {"max_tokens", "max_completion_tokens"}:
+            raise ValidationError(
+                "backend.max_tokens_field must be max_tokens or max_completion_tokens"
+            )
+        if self.logprob_format not in {"openai", "legacy"}:
+            raise ValidationError("backend.logprob_format must be openai or legacy")
+        if not isinstance(self.seed_supported, bool):
+            raise ValidationError("backend.seed_supported must be Boolean")
+        if not isinstance(self.send_temperature, bool):
+            raise ValidationError("backend.send_temperature must be Boolean")
+        object.__setattr__(self, "base_url", base_url)
+        object.__setattr__(self, "timeout_seconds", timeout)
+        object.__setattr__(self, "max_retries", retries)
+        object.__setattr__(self, "retry_backoff_seconds", backoff)
 
 
 def _token_statistics(
@@ -148,25 +136,6 @@ def _token_statistics(
     )
 
 
-async def _read_limited_response(response: Any) -> bytes:
-    content_length = response.headers.get("content-length")
-    if content_length is not None:
-        try:
-            declared_size = int(content_length)
-        except ValueError:
-            declared_size = -1
-        if declared_size > _MAX_RESPONSE_BYTES:
-            raise InferenceError("OpenAI-compatible response exceeds the 16 MiB limit")
-    chunks: list[bytes] = []
-    received = 0
-    async for chunk in response.aiter_bytes():
-        received += len(chunk)
-        if received > _MAX_RESPONSE_BYTES:
-            raise InferenceError("OpenAI-compatible response exceeds the 16 MiB limit")
-        chunks.append(chunk)
-    return b"".join(chunks)
-
-
 def _parse_chat_completion(payload: Any, *, require_logprobs: bool) -> InferenceOutput:
     if not isinstance(payload, dict):
         raise InferenceError("chat-completions response must be a JSON object")
@@ -180,11 +149,71 @@ def _parse_chat_completion(payload: Any, *, require_logprobs: bool) -> Inference
     if not require_logprobs:
         return InferenceOutput(text=message["content"])
     logprobs = choice.get("logprobs")
-    if not isinstance(logprobs, dict) or not isinstance(logprobs.get("content"), list):
+    if not isinstance(logprobs, dict):
         raise InferenceError("backend did not return requested generated-token log probabilities")
-    token_logprobs, entropies, margins = _token_statistics(logprobs["content"])
+    content = logprobs.get("content")
+    if not isinstance(content, list):
+        raise InferenceError("backend did not return requested generated-token log probabilities")
+    token_logprobs, entropies, margins = _token_statistics(content)
     if not token_logprobs:
         raise InferenceError("backend returned no generated-token log probabilities")
+    return InferenceOutput(
+        text=message["content"],
+        token_logprobs=token_logprobs,
+        token_entropy_lower_bounds=entropies,
+        token_probability_margins=margins,
+    )
+
+
+def _legacy_token_statistics(
+    payload: dict[str, Any],
+) -> tuple[tuple[float, ...], tuple[float, ...], tuple[float, ...]]:
+    selected = payload.get("token_logprobs")
+    alternatives = payload.get("top_logprobs")
+    if (
+        not isinstance(selected, list)
+        or not selected
+        or not isinstance(alternatives, list)
+        or len(selected) != len(alternatives)
+    ):
+        raise InferenceError("backend returned invalid legacy token log probabilities")
+    content: list[dict[str, Any]] = []
+    for token_index, (selected_value, top) in enumerate(zip(selected, alternatives, strict=True)):
+        if (
+            isinstance(selected_value, bool)
+            or not isinstance(selected_value, (int, float))
+            or not isinstance(top, dict)
+        ):
+            raise InferenceError(f"legacy token log probability {token_index} is invalid")
+        content.append(
+            {
+                "logprob": selected_value,
+                "top_logprobs": [{"logprob": candidate_value} for candidate_value in top.values()],
+            }
+        )
+    return _token_statistics(content)
+
+
+def _parse_compatible_chat_completion(
+    payload: Any,
+    *,
+    require_logprobs: bool,
+    logprob_format: Literal["openai", "legacy"],
+) -> InferenceOutput:
+    if logprob_format == "openai" or not require_logprobs:
+        return _parse_chat_completion(payload, require_logprobs=require_logprobs)
+    if not isinstance(payload, dict):
+        raise InferenceError("chat-completions response must be a JSON object")
+    choices = payload.get("choices")
+    if not isinstance(choices, list) or len(choices) != 1 or not isinstance(choices[0], dict):
+        raise InferenceError("chat-completions response must contain exactly one choice")
+    message = choices[0].get("message")
+    if not isinstance(message, dict) or not isinstance(message.get("content"), str):
+        raise InferenceError("chat-completions choice is missing string message content")
+    logprobs = choices[0].get("logprobs")
+    if not isinstance(logprobs, dict):
+        raise InferenceError("backend did not return requested generated-token log probabilities")
+    token_logprobs, entropies, margins = _legacy_token_statistics(logprobs)
     return InferenceOutput(
         text=message["content"],
         token_logprobs=token_logprobs,
@@ -202,12 +231,7 @@ class OpenAICompatibleBackend:
         *,
         client: Any | None = None,
     ) -> None:
-        try:
-            import httpx
-        except ImportError as exc:
-            raise InferenceError(
-                "OpenAI-compatible inference requires 'radar-calibration[openai-compatible]'"
-            ) from exc
+        httpx = import_httpx()
         self.config = config
         self._httpx = httpx
         self._owns_client = client is None
@@ -250,65 +274,41 @@ class OpenAICompatibleBackend:
         payload: dict[str, Any] = {
             "model": self.config.model,
             "messages": messages,
-            "max_tokens": config.max_new_tokens,
-            "temperature": config.temperature,
-            "top_p": config.top_p,
-            "n": 1,
+            self.config.max_tokens_field: config.max_new_tokens,
         }
+        if self.config.send_temperature:
+            payload["temperature"] = config.temperature
+        if config.top_p < 1.0:
+            payload["top_p"] = config.top_p
         if config.seed is not None:
+            if not self.config.seed_supported:
+                raise InferenceError(f"{self.config.provider} does not support deterministic seeds")
             payload["seed"] = config.seed
         if config.stop:
             payload["stop"] = list(config.stop)
         if self.config.request_logprobs:
-            payload["logprobs"] = True
-            payload["top_logprobs"] = self.config.top_logprobs
+            if self.config.logprob_format == "legacy":
+                payload["logprobs"] = self.config.top_logprobs
+            else:
+                payload["logprobs"] = True
+                payload["top_logprobs"] = self.config.top_logprobs
 
         headers = self._headers()
-        for attempt in range(self.config.max_retries + 1):
-            retryable = False
-            try:
-                async with self._client.stream(
-                    "POST",
-                    f"{self.config.base_url}/chat/completions",
-                    headers=headers,
-                    json=payload,
-                ) as response:
-                    retryable = response.status_code == 429 or 500 <= response.status_code < 600
-                    if retryable and attempt < self.config.max_retries:
-                        pass
-                    elif not 200 <= response.status_code < 300:
-                        raise InferenceError(
-                            f"OpenAI-compatible endpoint returned HTTP {response.status_code}"
-                        )
-                    else:
-                        body = await _read_limited_response(response)
-            except (self._httpx.TimeoutException, self._httpx.TransportError) as exc:
-                if attempt >= self.config.max_retries:
-                    raise InferenceError("OpenAI-compatible request failed after retries") from exc
-                await asyncio.sleep(
-                    min(
-                        self.config.retry_backoff_seconds * (2**attempt),
-                        _MAX_RETRY_DELAY_SECONDS,
-                    )
-                )
-                continue
-            if retryable and attempt < self.config.max_retries:
-                await asyncio.sleep(
-                    min(
-                        self.config.retry_backoff_seconds * (2**attempt),
-                        _MAX_RETRY_DELAY_SECONDS,
-                    )
-                )
-                continue
-            try:
-                parsed = json.loads(body)
-            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-                raise InferenceError("OpenAI-compatible endpoint returned invalid JSON") from exc
-            return _parse_chat_completion(
-                parsed,
-                require_logprobs=self.config.request_logprobs,
-            )
-        raise InferenceError("OpenAI-compatible request exhausted its retry budget")
+        parsed = await request_json(
+            client=self._client,
+            httpx_module=self._httpx,
+            provider="OpenAI-compatible",
+            url=f"{self.config.base_url}/chat/completions",
+            headers=headers,
+            payload=payload,
+            max_retries=self.config.max_retries,
+            retry_backoff_seconds=self.config.retry_backoff_seconds,
+        )
+        return _parse_compatible_chat_completion(
+            parsed,
+            require_logprobs=self.config.request_logprobs,
+            logprob_format=self.config.logprob_format,
+        )
 
     async def close(self) -> None:
         if self._owns_client:

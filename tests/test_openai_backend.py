@@ -8,7 +8,10 @@ import pytest
 
 from radar.errors import InferenceError, ValidationError
 from radar.inference.backends import OpenAICompatibleBackend, OpenAICompatibleConfig
-from radar.inference.backends.openai_compatible import _parse_chat_completion
+from radar.inference.backends.openai_compatible import (
+    _parse_chat_completion,
+    _parse_compatible_chat_completion,
+)
 from radar.inference.signals import TokenStatisticsFeatures
 from radar.inference.types import GenerationConfig, InferenceRequest
 
@@ -44,6 +47,8 @@ def test_openai_compatible_backend_uses_environment_secret(monkeypatch) -> None:
         payload = json.loads(request.content)
         assert payload["model"] == "test-model"
         assert payload["logprobs"] is True
+        assert "n" not in payload
+        assert "top_p" not in payload
         assert payload["messages"][-1] == {"role": "user", "content": "hello"}
         return httpx.Response(200, json=completion_payload())
 
@@ -150,6 +155,10 @@ def test_openai_compatible_validation_and_errors(monkeypatch) -> None:
         {"model": "x", "retry_backoff_seconds": -1},
         {"model": "x", "request_logprobs": 1},
         {"model": "x", "top_logprobs": 0},
+        {"model": "x", "max_tokens_field": "tokens"},
+        {"model": "x", "logprob_format": "unknown"},
+        {"model": "x", "seed_supported": 1},
+        {"model": "x", "send_temperature": 1},
     ],
 )
 def test_openai_compatible_config_rejects_invalid_values(arguments) -> None:
@@ -203,6 +212,59 @@ def test_openai_response_preserves_signals_when_margin_is_unavailable() -> None:
     assert output.token_probability_margins == ()
     features = dict(TokenStatisticsFeatures().extract(output))
     assert features["token_probability_margin_available"] == 0.0
+
+
+def test_legacy_logprob_format_and_request_profile(monkeypatch) -> None:
+    monkeypatch.setenv("TOGETHER_TEST_KEY", "runtime-secret")
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        payload = json.loads(request.content)
+        assert payload["max_completion_tokens"] == 5
+        assert payload["logprobs"] == 2
+        assert "top_logprobs" not in payload
+        return httpx.Response(
+            200,
+            json={
+                "choices": [
+                    {
+                        "message": {"content": "answer"},
+                        "logprobs": {
+                            "token_logprobs": [-0.2],
+                            "top_logprobs": [{"answer": -0.2, "other": -1.8}],
+                        },
+                    }
+                ]
+            },
+        )
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    backend = OpenAICompatibleBackend(
+        OpenAICompatibleConfig(
+            model="test",
+            provider="together",
+            base_url="https://api.together.ai/v1",
+            api_key_env="TOGETHER_TEST_KEY",
+            max_tokens_field="max_completion_tokens",
+            logprob_format="legacy",
+            top_logprobs=2,
+        ),
+        client=client,
+    )
+    output = asyncio.run(
+        backend.generate(
+            InferenceRequest("p", "x"),
+            GenerationConfig(max_new_tokens=5),
+        )
+    )
+    assert output.token_logprobs == (-0.2,)
+    asyncio.run(client.aclose())
+
+    with pytest.raises(InferenceError):
+        _parse_compatible_chat_completion(
+            {"choices": [{"message": {"content": "x"}, "logprobs": {}}]},
+            require_logprobs=True,
+            logprob_format="legacy",
+        )
 
 
 def test_openai_backend_does_not_read_retryable_error_body() -> None:

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "radar-calibration"
-version = "0.1.0"
+version = "0.2.0"
 description = "Repair, adopt, and diagnose LLM confidence after recalibration"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -44,6 +44,24 @@ dependencies = [
 openai-compatible = [
   "httpx>=0.27,<1",
 ]
+anthropic = [
+  "httpx>=0.27,<1",
+]
+azure-openai = [
+  "httpx>=0.27,<1",
+]
+google = [
+  "google-auth[requests]>=2.35,<3",
+  "httpx>=0.27,<1",
+]
+bedrock = [
+  "boto3>=1.35,<2",
+]
+providers = [
+  "boto3>=1.35,<2",
+  "google-auth[requests]>=2.35,<3",
+  "httpx>=0.27,<1",
+]
 transformers = [
   "safetensors>=0.4,<1",
   "torch>=2.2,<3",
@@ -54,7 +72,9 @@ parquet = [
   "pyarrow>=15,<24",
 ]
 dev = [
+  "boto3>=1.35,<2",
   "build>=1.2,<2",
+  "google-auth[requests]>=2.35,<3",
   "httpx>=0.27,<1",
   "mypy>=1.11,<2",
   "pytest>=8,<10",
@@ -109,5 +129,5 @@ warn_redundant_casts = true
 warn_unused_ignores = true
 
 [[tool.mypy.overrides]]
-module = ["pandas", "scipy.*", "torch", "transformers"]
+module = ["boto3", "botocore.*", "google", "google.*", "pandas", "scipy.*", "torch", "transformers"]
 ignore_missing_imports = true

@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import Any
 
 from radar.errors import ArtifactError
-from radar.inference.backends import OpenAICompatibleConfig, TransformersConfig
+from radar.inference.backends import GoogleConfig, OpenAICompatibleConfig, TransformersConfig
 from radar.inference.config import (
     CollectionConfig,
     build_backend,
@@ -39,21 +39,24 @@ async def execute_collection(config: CollectionConfig) -> CollectionResult:
     )
     write_observations_csv(config.output_path, observations)
     feature_count = len(observations[0].features)
+    provider = (
+        config.backend.provider
+        if isinstance(config.backend, (OpenAICompatibleConfig, GoogleConfig))
+        else backend.name
+    )
     summary = {
         "schema": "radar-collection-summary-v1",
         "config_sha256": config.source_sha256,
         "backend": backend.name,
+        "provider": provider,
         "score_signal": config.signals.score,
         "prompt_count": len(requests),
         "observation_count": len(observations),
         "feature_count": feature_count,
         "response_text_included": config.collection.include_response_text,
         "network_access": (
-            isinstance(config.backend, OpenAICompatibleConfig)
-            or (
-                isinstance(config.backend, TransformersConfig)
-                and not config.backend.local_files_only
-            )
+            not isinstance(config.backend, TransformersConfig)
+            or not config.backend.local_files_only
         ),
         "credentials_persisted": False,
     }

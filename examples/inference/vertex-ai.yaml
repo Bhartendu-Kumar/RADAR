@@ -1,0 +1,25 @@
+version: 1
+input: prompts.jsonl
+output: ../../runs/inference/vertex-ai-observations.csv
+
+backend:
+  type: vertex_ai
+  model: replace-with-gemini-model
+  project: replace-with-google-cloud-project
+  location: us-central1
+  request_logprobs: true
+  top_logprobs: 5
+
+generation:
+  max_new_tokens: 128
+  temperature: 0
+  top_p: 1
+
+signals:
+  score: token_probability
+  token_statistics: true
+
+collection:
+  samples_per_prompt: 1
+  max_concurrency: 4
+  include_response_text: true

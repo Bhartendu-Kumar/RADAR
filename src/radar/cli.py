@@ -23,6 +23,7 @@ from radar.calibrators import (
 from radar.config import load_config
 from radar.errors import RadarError
 from radar.inference.config import load_collection_config
+from radar.inference.providers import provider_catalog
 from radar.inference.workflow import execute_collection
 from radar.io import (
     ColumnSpec,
@@ -76,6 +77,11 @@ def _parser() -> argparse.ArgumentParser:
         help="collect confidence signals from an explicit inference backend",
     )
     collect.add_argument("config", type=Path)
+
+    subparsers.add_parser(
+        "providers",
+        help="list maintained inference providers and capabilities",
+    )
     return parser
 
 
@@ -157,6 +163,16 @@ def main(argv: list[str] | None = None) -> int:
                     {
                         "output": str(collection_result.output_path),
                         "summary": collection_result.summary,
+                    },
+                    sort_keys=True,
+                )
+            )
+        elif args.command == "providers":
+            print(
+                json.dumps(
+                    {
+                        "schema": "radar-provider-catalog-v1",
+                        "providers": provider_catalog(),
                     },
                     sort_keys=True,
                 )
