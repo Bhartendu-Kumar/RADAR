@@ -7,7 +7,11 @@ sensitive. It does not claim to sandbox malicious binary parser exploits.
 
 Controls include:
 
-- no network, telemetry, provider, cloud, or GPU APIs;
+- no telemetry, provider SDK, cloud control-plane, or subscription APIs;
+- no network access outside the explicit `radar collect` workflow;
+- environment/runtime-only credentials that are never serialized;
+- HTTPS required for non-local OpenAI-compatible endpoints;
+- remote model code disabled and safetensors required for Transformers loads;
 - strict keys and a size limit for YAML;
 - YAML aliases disabled;
 - JSON-only models; no pickle or dynamic imports from configuration;
@@ -28,9 +32,27 @@ the parent directory before running because input files remain under user
 control. Review aggregate reports for small-group disclosure before sharing
 them; RADAR does not implement differential privacy.
 
-The `apply` command writes one output row per input row and therefore produces
-sensitive row-level data. Its output is mode `0600` on POSIX and is never part
-of the end-to-end aggregate run bundle.
+The `apply` and `collect` commands write row-level data and therefore produce
+sensitive outputs. Collection CSVs may contain model responses when
+`include_response_text` is enabled. Outputs are mode `0600` on POSIX and are
+never part of the end-to-end aggregate run bundle. Do not open untrusted model
+responses in spreadsheet software without applying the spreadsheet's
+recommended CSV-injection controls.
+
+## Inference boundary
+
+Importing RADAR never starts a network request or model download.
+`radar collect` performs only the backend operation declared in its strict
+configuration. OpenAI-compatible credentials are resolved from a named
+environment variable at request time and are not stored on the backend config.
+Local HTTP is allowed for development servers; non-local endpoints require
+HTTPS.
+
+Transformers defaults to `local_files_only: true`, `trust_remote_code: false`,
+and safetensors-only model loading. Setting `local_files_only: false` is an
+explicit request to let Hugging Face resolve model files; gated repositories
+should use the standard `HF_TOKEN` environment variable. Hidden states and
+responses may encode sensitive input information even when projected.
 
 ## Reproducibility without leakage
 

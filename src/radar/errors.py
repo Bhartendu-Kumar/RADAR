@@ -27,3 +27,7 @@ class AuditError(RadarError):
 
 class ArtifactError(RadarError):
     """Artifacts cannot be written without risking an existing run."""
+
+
+class InferenceError(RadarError):
+    """Inference collection or signal extraction cannot produce valid RADAR data."""

@@ -77,6 +77,11 @@ def test_configuration_rejects_aliases_unknown_keys_and_missing_reference(tmp_pa
     with pytest.raises(ConfigurationError):
         load_config(alias)
 
+    duplicate = tmp_path / "duplicate.yaml"
+    duplicate.write_text("version: 1\nversion: 1\n", encoding="utf-8")
+    with pytest.raises(ConfigurationError, match="duplicate"):
+        load_config(duplicate)
+
     missing = tmp_path / "missing.yaml"
     missing.write_text(
         "version: 1\noutput_dir: run\ndata:\n  repair: a.csv\n"

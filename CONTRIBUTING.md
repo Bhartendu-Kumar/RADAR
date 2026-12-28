@@ -21,8 +21,12 @@ python scripts/check_release.py
 
 ## Change standards
 
-- Keep provider integrations outside the core package. Inputs remain explicit
-  scores, labels, probe predictions, numeric features, and prompt identities.
+- Keep provider integrations inside `radar.inference` and outside statistical
+  modules. Inputs to the method remain explicit scores, labels, probe
+  predictions, numeric features, and prompt identities.
+- New backends must use runtime/environment credentials, perform no import-time
+  I/O, expose explicit network/download behavior, and emit the shared
+  `InferenceOutput` contract.
 - Preserve prompt-level sampling. Do not silently change equal-prompt weighting
   to equal-answer weighting.
 - Keep repair, adoption, and audit prompts disjoint in end-to-end runs.

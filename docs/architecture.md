@@ -1,7 +1,9 @@
 # Architecture
 
-RADAR separates statistical roles from infrastructure. The core library has no
-provider client, model downloader, job launcher, telemetry, or cloud SDK.
+RADAR separates statistical roles from infrastructure. The numerical core has
+no provider client, model downloader, job launcher, telemetry, or cloud SDK.
+Optional inference adapters live behind a narrow, provider-neutral collection
+contract.
 
 ## Layers
 
@@ -9,11 +11,14 @@ provider client, model downloader, job launcher, telemetry, or cloud SDK.
    prompt identities, optional probe predictions, and numeric features.
 2. **Models** (`calibrators/`, `probes.py`) expose small fit/predict/serialize
    interfaces. Serialization is JSON and contains numeric parameters only.
-3. **Inference** (`metrics.py`, `adoption.py`, `audit.py`, `drift.py`) consists
-   of pure numerical operations over validated arrays.
-4. **Orchestration** (`config.py`, `pipeline.py`) binds disjoint roles, writes
+3. **Statistical procedures** (`metrics.py`, `adoption.py`, `audit.py`,
+   `drift.py`) are pure numerical operations over validated arrays.
+4. **Optional collection** (`inference/`) binds explicit backends to scalar
+   score and fixed-feature extractors, then writes the standard tabular
+   contract.
+5. **Orchestration** (`config.py`, `pipeline.py`) binds disjoint roles, writes
    a manifest, and publishes artifacts atomically.
-5. **Interfaces** (`cli.py`, package exports) provide the same operations to
+6. **Interfaces** (`cli.py`, package exports) provide the same operations to
    shell and Python users.
 
 ## Extension points
@@ -25,12 +30,13 @@ provider client, model downloader, job launcher, telemetry, or cloud SDK.
 - Precompute any fixed numeric audit features. The audit conditions on the
   declared feature map; data-dependent feature selection using audit outcomes
   invalidates the reported test.
-- Convert provider-specific outputs to the tabular contract outside this
-  repository.
+- Implement `InferenceBackend`, `ScoreExtractor`, or `FeatureExtractor` in
+  application code and pass the object to the collection runner. Custom code
+  is never imported from YAML.
 
-Executable plugins are intentionally unsupported. They complicate provenance,
-expand the attack surface, and make a public run configuration insufficient to
-describe behavior.
+Executable configuration plugins remain intentionally unsupported. They
+complicate provenance, expand the attack surface, and make a public run
+configuration insufficient to describe behavior.
 
 ## Artifact boundary
 

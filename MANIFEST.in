@@ -6,6 +6,6 @@ include SECURITY.md
 include CONTRIBUTING.md
 include CODE_OF_CONDUCT.md
 recursive-include docs *.md
-recursive-include examples *.md *.py *.yaml
+recursive-include examples *.jsonl *.md *.py *.yaml
 recursive-include scripts *.py
 recursive-include tests *.py

@@ -17,11 +17,16 @@ Confidence*. It turns the paper's three stages into one reproducible workflow:
 3. **Diagnose after recalibration** with a feature-aware, prompt-clustered
    kernel audit that respects dependence among answers to the same prompt.
 
-The package does not call an LLM provider, inspect cloud settings, download
-models, or require a GPU. Users supply ordinary CSV or Parquet tables.
+The statistical core does not call an LLM provider, inspect cloud settings,
+download models, or require a GPU. Users can supply ordinary CSV or Parquet
+tables directly. An optional, explicit `radar collect` layer can also create
+those tables from OpenAI-compatible endpoints or local Hugging Face
+Transformers models without coupling provider code to the RADAR method.
 
 > **Release status:** `0.1.0` is the first public API. The software is suitable
-> for research and evaluation, not a safety certification system.
+> for research and evaluation, not a safety certification system. The
+> provider-neutral inference foundation is currently unreleased development
+> for `0.2.0`.
 
 ## Install
 
@@ -36,6 +41,42 @@ Parquet support is optional:
 ```bash
 python -m pip install -e '.[parquet]'
 ```
+
+Inference integrations are separate optional dependencies:
+
+```bash
+# Hosted or self-hosted OpenAI-compatible HTTP endpoints
+python -m pip install -e '.[openai-compatible]'
+
+# Local Hugging Face causal language models
+python -m pip install -e '.[transformers]'
+```
+
+## Collect model confidence and features
+
+`radar collect` is the only command that performs model inference. It reads
+strict JSONL prompts and writes a private (`0600` on POSIX), no-overwrite CSV
+containing `prompt_id`, `answer_id`, a scalar `score`, and fixed numeric
+features:
+
+```bash
+export OPENAI_API_KEY='...'
+radar collect examples/inference/openai-compatible.yaml
+```
+
+The OpenAI-compatible adapter works with hosted services and compatible local
+servers such as vLLM, TGI, Ollama, or LM Studio when their chat-completions
+implementation returns the requested log probabilities. The Transformers
+adapter supports full-vocabulary token statistics and deterministic projected
+hidden-state features. Model downloads are disabled by default.
+
+API keys are read only from the configured environment variable at request
+time. They are never accepted as YAML values, written to output, or retained
+in manifests. Custom backends and score/feature extractors implement public
+Python protocols; YAML never imports executable plugins.
+
+See [inference integrations](docs/inference-integrations.md) and the
+[collection examples](examples/inference/README.md).
 
 ## Run the complete workflow
 
@@ -147,6 +188,7 @@ The assumptions and boundaries are detailed in
 ```text
 src/radar/
 ├── calibrators/    # identity, isotonic, PAIC, Platt, temperature
+├── inference/      # opt-in backends, signals, collection runner
 ├── adoption.py     # finite-sample paired-betting gate
 ├── audit.py        # prompt-clustered residual kernel audit
 ├── config.py       # strict, non-executable YAML
@@ -161,7 +203,9 @@ See [architecture](docs/architecture.md) for extension boundaries.
 
 ## Security and privacy
 
-RADAR has no telemetry and no network code. It rejects YAML aliases, unsafe
+RADAR has no telemetry. The statistical core has no network code; only the
+explicit collection workflow may contact a configured endpoint or download a
+model when the user enables downloads. RADAR rejects YAML aliases, unsafe
 model formats, unexpected configuration keys, nonfinite probabilities,
 overlapping experimental roles, and overwriting existing runs. Artifacts are
 created with owner-only permissions where the platform supports POSIX modes.

@@ -1,0 +1,2 @@
+{"prompt_id":"example-001","prompt":"Return a one-sentence explanation of why calibration matters."}
+{"prompt_id":"example-002","prompt":"Name one limitation of raw language-model confidence.","system_prompt":"Answer concisely."}
