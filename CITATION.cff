@@ -1,0 +1,31 @@
+cff-version: 1.2.0
+message: "If you use RADAR Calibration, cite both the paper and this software."
+title: "RADAR Calibration"
+type: software
+version: 0.1.0
+date-released: 2026-12-28
+license: MIT
+authors:
+  - family-names: Dey
+    given-names: Arijit
+  - family-names: Kumar
+    given-names: Bhartendu
+  - family-names: Hebbalaguppe
+    given-names: Ramya
+  - family-names: Maheshwari
+    given-names: Khuushi
+preferred-citation:
+  type: conference-paper
+  title: "Are You Sure Your LLM Is Sure? Repairing and Auditing Confidence"
+  year: 2027
+  conference:
+    name: "International Conference on Learning Representations"
+  authors:
+    - family-names: Dey
+      given-names: Arijit
+    - family-names: Kumar
+      given-names: Bhartendu
+    - family-names: Hebbalaguppe
+      given-names: Ramya
+    - family-names: Maheshwari
+      given-names: Khuushi

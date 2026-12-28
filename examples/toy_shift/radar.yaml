@@ -1,0 +1,45 @@
+version: 1
+output_dir: run
+
+data:
+  probe_train: data/probe_train.csv
+  reference: data/reference.csv
+  repair: data/repair.csv
+  adoption: data/adoption.csv
+  audit: data/audit.csv
+
+columns:
+  prompt_id: prompt_id
+  row_id: answer_id
+  score: score
+  label: label
+  features:
+    - group_feature
+    - difficulty
+
+probe:
+  mode: logistic
+  l2: 0.1
+
+repair:
+  method: paic
+
+adoption:
+  alpha: 0.05
+  stakes: [0.05, 0.10, 0.25, 0.50, 0.90]
+
+audit:
+  kernel: rbf_rff
+  rbf_gamma: 1.0
+  random_features: 512
+  bootstrap_draws: 1999
+  alpha: 0.05
+  seed: 2027
+
+metrics:
+  bins: 10
+  review_costs: [0.05, 0.10, 0.20]
+
+drift:
+  enabled: true
+  bins: 10

@@ -1,0 +1,36 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.coverage
+.mypy_cache/
+.pytest_cache/
+.pytest-tmp*/
+.ruff_cache/
+.tox/
+.venv/
+.py310/
+.wheel-test/
+build/
+dist/
+htmlcov/
+
+# Editors and operating systems
+.DS_Store
+.idea/
+.vscode/
+*~
+
+# Credentials and local configuration
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+credentials
+secrets/
+
+# Generated user data and run artifacts
+examples/toy_shift/data/
+examples/toy_shift/run/
+runs/
