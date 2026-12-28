@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import threading
+from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Literal
 
@@ -10,6 +12,8 @@ import numpy as np
 
 from radar.errors import InferenceError, ValidationError
 from radar.inference.types import GenerationConfig, InferenceOutput, InferenceRequest
+
+_TORCH_GENERATION_LOCK = threading.Lock()
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,9 +110,13 @@ class TransformersBackend:
             if config.revision is not None:
                 loading["revision"] = config.revision
             tokenizer = AutoTokenizer.from_pretrained(config.model, **loading)
-            model_loading = {**loading, "use_safetensors": True}
-            if config.dtype != "auto":
-                model_loading["torch_dtype"] = getattr(self._torch, config.dtype)
+            model_loading = {
+                **loading,
+                "use_safetensors": True,
+                "torch_dtype": (
+                    "auto" if config.dtype == "auto" else getattr(self._torch, config.dtype)
+                ),
+            }
             model = AutoModelForCausalLM.from_pretrained(config.model, **model_loading)
         if model is None or tokenizer is None:
             raise InferenceError("model and tokenizer initialization failed")
@@ -134,23 +142,62 @@ class TransformersBackend:
         return "cpu"
 
     def _format_prompt(self, request: InferenceRequest) -> tuple[str, bool]:
+        plain = (
+            request.prompt
+            if request.system_prompt is None
+            else f"{request.system_prompt}\n\n{request.prompt}"
+        )
         messages: list[dict[str, str]] = []
         if request.system_prompt is not None:
             messages.append({"role": "system", "content": request.system_prompt})
         messages.append({"role": "user", "content": request.prompt})
         apply_template = getattr(self._tokenizer, "apply_chat_template", None)
         if self.config.use_chat_template and callable(apply_template):
-            rendered = apply_template(
-                messages,
-                tokenize=False,
-                add_generation_prompt=True,
-            )
+            try:
+                rendered = apply_template(
+                    messages,
+                    tokenize=False,
+                    add_generation_prompt=True,
+                )
+            except ValueError as exc:
+                if getattr(self._tokenizer, "chat_template", None) is None:
+                    return plain, False
+                raise InferenceError(
+                    "tokenizer chat template failed; set backend.use_chat_template "
+                    "to false to use plain text"
+                ) from exc
             if not isinstance(rendered, str) or not rendered:
                 raise InferenceError("tokenizer chat template returned invalid text")
             return rendered, True
-        if request.system_prompt is None:
-            return request.prompt, False
-        return f"{request.system_prompt}\n\n{request.prompt}", False
+        return plain, False
+
+    def _generate_with_seed(
+        self,
+        inputs: dict[str, Any],
+        generation: dict[str, Any],
+        seed: int | None,
+    ) -> Any:
+        with _TORCH_GENERATION_LOCK:
+            if seed is None:
+                return self._model.generate(**inputs, **generation)
+            cpu_state = self._torch.random.get_rng_state()
+            accelerator_state = None
+            try:
+                self._torch.random.default_generator.manual_seed(seed)
+                if self._device.startswith("cuda"):
+                    accelerator_state = self._torch.cuda.get_rng_state(self._device)
+                    with self._torch.cuda.device(self._device):
+                        self._torch.cuda.manual_seed(seed)
+                elif self._device.startswith("mps"):
+                    accelerator_state = self._torch.mps.get_rng_state()
+                    self._torch.mps.manual_seed(seed)
+                return self._model.generate(**inputs, **generation)
+            finally:
+                self._torch.random.set_rng_state(cpu_state)
+                if self._device.startswith("cuda") and accelerator_state is not None:
+                    self._torch.cuda.set_rng_state(accelerator_state, self._device)
+                elif self._device.startswith("mps") and accelerator_state is not None:
+                    self._torch.mps.set_rng_state(accelerator_state)
 
     def _hidden_state(self, sequence: Any, input_length: int, generated_count: int) -> Any:
         with self._torch.inference_mode():
@@ -191,7 +238,7 @@ class TransformersBackend:
             return_tensors="pt",
             add_special_tokens=not used_chat_template,
         )
-        if not isinstance(encoded, dict) or "input_ids" not in encoded:
+        if not isinstance(encoded, Mapping) or "input_ids" not in encoded:
             raise InferenceError("tokenizer did not return input_ids")
         inputs = {name: tensor.to(self._device) for name, tensor in encoded.items()}
         input_ids = inputs["input_ids"]
@@ -212,12 +259,8 @@ class TransformersBackend:
                 "string stop sequences are not portable in Transformers; "
                 "use model EOS settings or a custom adapter"
             )
-        if config.seed is not None:
-            generator = self._torch.Generator(device=self._device)
-            generator.manual_seed(config.seed)
-            generation["generator"] = generator
         with self._torch.inference_mode():
-            result = self._model.generate(**inputs, **generation)
+            result = self._generate_with_seed(inputs, generation, config.seed)
         sequences = getattr(result, "sequences", None)
         logits = getattr(result, "logits", None)
         if sequences is None or not isinstance(logits, (tuple, list)):
@@ -257,7 +300,16 @@ class TransformersBackend:
         config: GenerationConfig,
     ) -> InferenceOutput:
         async with self._lock:
-            return await asyncio.to_thread(self._generate_sync, request, config)
+            worker = asyncio.create_task(asyncio.to_thread(self._generate_sync, request, config))
+            try:
+                return await asyncio.shield(worker)
+            except asyncio.CancelledError as cancelled:
+                try:
+                    await asyncio.shield(worker)
+                except Exception as exc:
+                    raise cancelled from exc
+                raise
 
     async def close(self) -> None:
-        return None
+        async with self._lock:
+            return None

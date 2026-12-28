@@ -76,19 +76,25 @@ class TokenStatisticsFeatures:
             ("min_token_logprob", float(np.min(output.token_logprobs))),
         ]
         if output.token_entropy_lower_bounds:
-            features.append(
-                (
-                    "mean_token_entropy_lower_bound",
-                    float(np.mean(output.token_entropy_lower_bounds)),
-                )
-            )
+            entropy = float(np.mean(output.token_entropy_lower_bounds))
+            entropy_available = 1.0
+        else:
+            entropy = 0.0
+            entropy_available = 0.0
         if output.token_probability_margins:
-            features.append(
-                (
-                    "mean_token_probability_margin",
-                    float(np.mean(output.token_probability_margins)),
-                )
+            margin = float(np.mean(output.token_probability_margins))
+            margin_available = 1.0
+        else:
+            margin = 0.0
+            margin_available = 0.0
+        features.extend(
+            (
+                ("mean_token_entropy_lower_bound", entropy),
+                ("token_entropy_available", entropy_available),
+                ("mean_token_probability_margin", margin),
+                ("token_probability_margin_available", margin_available),
             )
+        )
         return tuple(features)
 
 

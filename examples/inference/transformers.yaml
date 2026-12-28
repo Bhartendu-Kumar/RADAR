@@ -1,6 +1,6 @@
 version: 1
 input: prompts.jsonl
-output: observations.csv
+output: ../../runs/inference/transformers-observations.csv
 
 backend:
   type: transformers

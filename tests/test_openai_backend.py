@@ -9,6 +9,7 @@ import pytest
 from radar.errors import InferenceError, ValidationError
 from radar.inference.backends import OpenAICompatibleBackend, OpenAICompatibleConfig
 from radar.inference.backends.openai_compatible import _parse_chat_completion
+from radar.inference.signals import TokenStatisticsFeatures
 from radar.inference.types import GenerationConfig, InferenceRequest
 
 
@@ -148,7 +149,7 @@ def test_openai_compatible_validation_and_errors(monkeypatch) -> None:
         {"model": "x", "max_retries": 11},
         {"model": "x", "retry_backoff_seconds": -1},
         {"model": "x", "request_logprobs": 1},
-        {"model": "x", "top_logprobs": 1},
+        {"model": "x", "top_logprobs": 0},
     ],
 )
 def test_openai_compatible_config_rejects_invalid_values(arguments) -> None:
@@ -172,6 +173,15 @@ def test_openai_compatible_config_rejects_invalid_values(arguments) -> None:
                 }
             ]
         },
+    ],
+)
+def test_openai_response_parser_rejects_malformed_payloads(payload) -> None:
+    with pytest.raises(InferenceError):
+        _parse_chat_completion(payload, require_logprobs=True)
+
+
+def test_openai_response_preserves_signals_when_margin_is_unavailable() -> None:
+    output = _parse_chat_completion(
         {
             "choices": [
                 {
@@ -187,11 +197,67 @@ def test_openai_compatible_config_rejects_invalid_values(arguments) -> None:
                 }
             ]
         },
-    ],
-)
-def test_openai_response_parser_rejects_malformed_payloads(payload) -> None:
-    with pytest.raises(InferenceError):
-        _parse_chat_completion(payload, require_logprobs=True)
+        require_logprobs=True,
+    )
+    assert output.token_logprobs == (-0.2,)
+    assert output.token_probability_margins == ()
+    features = dict(TokenStatisticsFeatures().extract(output))
+    assert features["token_probability_margin_available"] == 0.0
+
+
+def test_openai_backend_does_not_read_retryable_error_body() -> None:
+    class TrackingStream(httpx.AsyncByteStream):
+        iterated = False
+
+        async def __aiter__(self):
+            self.iterated = True
+            yield b"private provider error"
+
+    stream = TrackingStream()
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(500, stream=stream)
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    backend = OpenAICompatibleBackend(
+        OpenAICompatibleConfig(
+            model="test",
+            base_url="http://localhost:8000/v1",
+            api_key_env=None,
+            max_retries=0,
+        ),
+        client=client,
+    )
+    with pytest.raises(InferenceError, match="HTTP 500"):
+        asyncio.run(backend.generate(InferenceRequest("p", "x"), GenerationConfig()))
+    assert not stream.iterated
+    asyncio.run(client.aclose())
+
+
+def test_openai_backend_limits_streamed_response_size() -> None:
+    class OversizedStream(httpx.AsyncByteStream):
+        async def __aiter__(self):
+            chunk = b"x" * (8 * 1024 * 1024)
+            yield chunk
+            yield chunk
+            yield b"x"
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, stream=OversizedStream())
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    backend = OpenAICompatibleBackend(
+        OpenAICompatibleConfig(
+            model="test",
+            base_url="http://localhost:8000/v1",
+            api_key_env=None,
+            max_retries=0,
+        ),
+        client=client,
+    )
+    with pytest.raises(InferenceError, match="16 MiB"):
+        asyncio.run(backend.generate(InferenceRequest("p", "x"), GenerationConfig()))
+    asyncio.run(client.aclose())
 
 
 @pytest.mark.parametrize(

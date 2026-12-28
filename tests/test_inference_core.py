@@ -87,9 +87,18 @@ def test_inference_types_and_signal_extractors_are_validated() -> None:
             "mean_token_logprob": -0.3,
             "min_token_logprob": -0.4,
             "mean_token_entropy_lower_bound": 0.4,
+            "token_entropy_available": 1.0,
             "mean_token_probability_margin": 0.55,
+            "token_probability_margin_available": 1.0,
         }
     )
+    missing_optional = dict(
+        TokenStatisticsFeatures().extract(InferenceOutput(text="answer", token_logprobs=(-0.2,)))
+    )
+    assert missing_optional["mean_token_entropy_lower_bound"] == 0.0
+    assert missing_optional["token_entropy_available"] == 0.0
+    assert missing_optional["mean_token_probability_margin"] == 0.0
+    assert missing_optional["token_probability_margin_available"] == 0.0
     projector = HiddenStateProjectionFeatures(dimensions=4, seed=3)
     assert projector.extract(output) == projector.extract(output)
     assert len(projector.extract(output)) == 4

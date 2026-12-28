@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from radar.errors import ArtifactError
 from radar.inference.backends import OpenAICompatibleConfig, TransformersConfig
 from radar.inference.config import (
     CollectionConfig,
@@ -24,6 +25,8 @@ class CollectionResult:
 
 
 async def execute_collection(config: CollectionConfig) -> CollectionResult:
+    if config.output_path.exists():
+        raise ArtifactError(f"refusing to overwrite collection output: {config.output_path}")
     requests = read_prompt_jsonl(config.input_path)
     backend = build_backend(config.backend)
     observations = await run_collection(

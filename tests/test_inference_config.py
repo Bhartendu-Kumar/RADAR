@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from radar.cli import main
-from radar.errors import ConfigurationError
+from radar.errors import ArtifactError, ConfigurationError
 from radar.inference.backends import OpenAICompatibleConfig, TransformersConfig
 from radar.inference.config import (
     build_backend,
@@ -18,6 +18,7 @@ from radar.inference.config import (
 )
 from radar.inference.signals import TokenProbabilityScore
 from radar.inference.types import GenerationConfig, InferenceOutput, InferenceRequest
+from radar.inference.workflow import execute_collection
 
 
 def write_config(tmp_path, backend: str, signals: str = ""):
@@ -66,6 +67,19 @@ def test_collection_config_loads_openai_and_transformers(tmp_path) -> None:
     assert backend.name == "openai_compatible"
     asyncio.run(backend.close())
 
+    score_only = load_collection_config(
+        write_config(
+            tmp_path,
+            "  type: openai_compatible\n"
+            "  model: hosted-model\n"
+            "  base_url: http://localhost:8000/v1\n"
+            "  api_key_env: null\n"
+            "  request_logprobs: false",
+            "  score: verbalized_confidence\n  token_statistics: false",
+        )
+    )
+    assert build_feature_extractors(score_only.signals) == ()
+
     transformers_path = tmp_path / "transformers.yaml"
     transformers_path.write_text(
         """
@@ -100,6 +114,8 @@ def test_public_collection_examples_are_valid() -> None:
     local = load_collection_config(root / "examples/inference/transformers.yaml")
     assert isinstance(openai.backend, OpenAICompatibleConfig)
     assert isinstance(local.backend, TransformersConfig)
+    assert openai.output_path == root / "runs/inference/openai-observations.csv"
+    assert local.output_path == root / "runs/inference/transformers-observations.csv"
     assert (
         len((root / "examples/inference/prompts.jsonl").read_text(encoding="utf-8").splitlines())
         == 2
@@ -209,12 +225,6 @@ def test_collect_cli_executes_one_configured_workflow(tmp_path, monkeypatch, cap
             "generation.stop",
         ),
         (
-            "version: 1\ninput: a\noutput: b\nbackend:\n"
-            "  type: transformers\n  model: x\nsignals:\n"
-            "  token_statistics: false\n",
-            "feature signal",
-        ),
-        (
             "version: 1\ninput: same.csv\noutput: same.csv\nbackend:\n"
             "  type: transformers\n  model: x\n",
             "distinct",
@@ -235,3 +245,25 @@ def test_collection_config_rejects_malformed_roots(
     path.write_text(text, encoding="utf-8")
     with pytest.raises(ConfigurationError, match=message):
         load_collection_config(path)
+
+
+def test_collection_rejects_existing_output_before_backend_creation(
+    tmp_path,
+    monkeypatch,
+) -> None:
+    config = load_collection_config(
+        write_config(
+            tmp_path,
+            "  type: openai_compatible\n"
+            "  model: hosted-model\n"
+            "  base_url: http://localhost:8000/v1\n"
+            "  api_key_env: null",
+        )
+    )
+    config.output_path.write_text("existing", encoding="utf-8")
+    monkeypatch.setattr(
+        "radar.inference.workflow.build_backend",
+        lambda backend: pytest.fail("backend must not be constructed"),
+    )
+    with pytest.raises(ArtifactError, match="overwrite"):
+        asyncio.run(execute_collection(config))

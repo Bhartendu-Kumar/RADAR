@@ -121,7 +121,7 @@ def _openai_backend(raw: dict[str, object]) -> OpenAICompatibleConfig:
             top_logprobs=integer(
                 values.get("top_logprobs", 5),
                 "backend.top_logprobs",
-                minimum=2,
+                minimum=1,
                 maximum=20,
             ),
         )
@@ -320,8 +320,6 @@ def load_collection_config(path: str | Path) -> CollectionConfig:
             )
         if generation.stop:
             raise ConfigurationError("generation.stop is not supported by the Transformers backend")
-    if not token_statistics and hidden_projection is None:
-        raise ConfigurationError("at least one feature signal must be enabled")
     signals = SignalConfig(
         score=score,
         verbalized_field=verbalized_field,

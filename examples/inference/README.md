@@ -30,7 +30,7 @@ radar collect examples/inference/transformers.yaml
 The example does not download a model. To allow Hugging Face file resolution,
 set `local_files_only: false` explicitly; use `HF_TOKEN` for a gated model.
 
-Both commands write `observations.csv` with owner-only permissions on POSIX and
-refuse to overwrite it. Add labels independently and construct prompt-disjoint
-repair, adoption, and audit tables before running the RADAR statistical
-workflow.
+The commands write distinct files under the ignored `runs/inference/`
+directory with owner-only permissions on POSIX and refuse to overwrite them.
+Add labels independently and construct prompt-disjoint repair, adoption, and
+audit tables before running the RADAR statistical workflow.

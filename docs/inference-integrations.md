@@ -17,12 +17,15 @@ server and model version.
 Non-local endpoints must use HTTPS. `api_key_env` and `organization_env` name
 environment variables; literal credentials are not valid configuration.
 Transient transport failures, HTTP 429, and HTTP 5xx responses use bounded
-exponential retries. Provider response bodies are not copied into errors.
+exponential retries. Responses are streamed with a 16 MiB limit; retryable
+error bodies are closed without being read. Provider response bodies are not
+copied into errors.
 
 The returned top-token probabilities do not necessarily cover the whole
 vocabulary. Their reported entropy is therefore an entropy lower bound. The
-selected-token log probability and top-two probability margin retain their
-usual meanings.
+selected-token log probability retains its usual meaning. The top-two
+probability margin is included when the provider returns at least two
+candidates.
 
 ### Hugging Face Transformers
 
@@ -53,8 +56,10 @@ representation.
 - `verbalized_confidence` requires the entire model response to be strict JSON
   with a configured numeric field in `[0, 1]`. Prompting and JSON schema
   enforcement remain the caller's responsibility.
-- `token_statistics` emits mean/minimum selected-token log probability, plus
-  entropy and margin when supplied by the backend.
+- `token_statistics` emits mean/minimum selected-token log probability,
+  entropy, margin, and numeric availability indicators. Unavailable optional
+  statistics use zero together with an availability value of zero, preserving
+  a fixed CSV schema without treating the placeholder as observed.
 - `hidden_projection` emits a fixed number of deterministic numeric features
   from a pooled local-model hidden state.
 

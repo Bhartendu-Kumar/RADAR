@@ -1,6 +1,8 @@
 from __future__ import annotations
 
 import asyncio
+import threading
+from collections import UserDict
 from contextlib import nullcontext
 from types import SimpleNamespace
 
@@ -60,7 +62,7 @@ class FakeTokenizer:
     def __call__(self, text, *, return_tensors, add_special_tokens):
         assert text == "rendered" and return_tensors == "pt"
         assert add_special_tokens is False
-        return {"input_ids": FakeTensor([[8, 9]])}
+        return UserDict({"input_ids": FakeTensor([[8, 9]])})
 
     def decode(self, token_ids, *, skip_special_tokens):
         assert skip_special_tokens
@@ -103,10 +105,24 @@ class FakeGenerator:
         self.seed = seed
 
 
+class FakeRandom:
+    state = "initial"
+    default_generator = FakeGenerator("cpu")
+
+    @classmethod
+    def get_rng_state(cls):
+        return cls.state
+
+    @classmethod
+    def set_rng_state(cls, state):
+        cls.state = state
+
+
 class FakeTorch:
     cuda = SimpleNamespace(is_available=lambda: False)
     backends = SimpleNamespace(mps=SimpleNamespace(is_available=lambda: False))
     Generator = FakeGenerator
+    random = FakeRandom
     float32 = "float32"
 
     @staticmethod
@@ -143,6 +159,9 @@ def test_transformers_backend_with_preloaded_model(monkeypatch) -> None:
     assert model.evaluated
     assert model.generation["output_logits"] is True
     assert "output_scores" not in model.generation
+    assert "generator" not in model.generation
+    assert FakeRandom.default_generator.seed == 4
+    assert FakeRandom.state == "initial"
     async_output = asyncio.run(
         backend.generate(
             InferenceRequest("p", "question"),
@@ -233,3 +252,61 @@ def test_transformers_backend_loads_safe_pretrained_components(monkeypatch) -> N
     }
     assert calls["model"][1]["use_safetensors"] is True
     assert calls["model"][1]["torch_dtype"] == "float32"
+
+    TransformersBackend(
+        TransformersConfig(model="local-model"),
+        torch_module=FakeTorch,
+    )
+    assert calls["model"][1]["torch_dtype"] == "auto"
+
+
+def test_transformers_backend_falls_back_without_chat_template(monkeypatch) -> None:
+    class BaseTokenizer(FakeTokenizer):
+        chat_template = None
+
+        def apply_chat_template(self, messages, *, tokenize, add_generation_prompt):
+            raise ValueError("no chat template")
+
+    monkeypatch.setitem(__import__("sys").modules, "torch", FakeTorch)
+    backend = TransformersBackend(
+        TransformersConfig(model="local"),
+        model=FakeModel(),
+        tokenizer=BaseTokenizer(),
+        torch_module=FakeTorch,
+    )
+    assert backend._format_prompt(InferenceRequest("p", "question")) == ("question", False)
+
+
+def test_transformers_cancellation_waits_for_worker_and_close(monkeypatch) -> None:
+    started = threading.Event()
+    release = threading.Event()
+
+    class SlowModel(FakeModel):
+        def generate(self, **kwargs):
+            started.set()
+            release.wait(timeout=5)
+            return super().generate(**kwargs)
+
+    async def scenario() -> None:
+        backend = TransformersBackend(
+            TransformersConfig(model="local"),
+            model=SlowModel(),
+            tokenizer=FakeTokenizer(),
+            torch_module=FakeTorch,
+        )
+        generation = asyncio.create_task(
+            backend.generate(InferenceRequest("p", "question"), GenerationConfig())
+        )
+        assert await asyncio.to_thread(started.wait, 1)
+        generation.cancel()
+        close = asyncio.create_task(backend.close())
+        await asyncio.sleep(0.01)
+        assert not generation.done()
+        assert not close.done()
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await generation
+        await close
+
+    monkeypatch.setitem(__import__("sys").modules, "torch", FakeTorch)
+    asyncio.run(scenario())

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import re
 from dataclasses import dataclass
@@ -83,9 +84,9 @@ class OpenAICompatibleConfig:
         if (
             isinstance(self.top_logprobs, bool)
             or not isinstance(self.top_logprobs, int)
-            or not 2 <= self.top_logprobs <= 20
+            or not 1 <= self.top_logprobs <= 20
         ):
-            raise ValidationError("backend.top_logprobs must lie between 2 and 20")
+            raise ValidationError("backend.top_logprobs must lie between 1 and 20")
         object.__setattr__(self, "base_url", self.base_url.rstrip("/"))
         object.__setattr__(self, "timeout_seconds", float(self.timeout_seconds))
         object.__setattr__(
@@ -101,6 +102,7 @@ def _token_statistics(
     logprobs: list[float] = []
     entropy_lower_bounds: list[float] = []
     margins: list[float] = []
+    margins_available = True
     for token_index, item in enumerate(content):
         if not isinstance(item, dict):
             raise InferenceError(f"logprobs.content[{token_index}] must be an object")
@@ -130,16 +132,39 @@ def _token_statistics(
             probability = exp(candidate_logprob)
             probabilities.append(probability)
             entropy -= probability * candidate_logprob
-        if len(probabilities) < 2:
-            raise InferenceError("backend returned fewer than two top-token log probabilities")
         if sum(probabilities) > 1.0 + 1e-6:
             raise InferenceError("backend returned inconsistent top-token log probabilities")
         probabilities.sort(reverse=True)
-        margin = probabilities[0] - probabilities[1]
+        if len(probabilities) >= 2:
+            margins.append(probabilities[0] - probabilities[1])
+        else:
+            margins_available = False
         logprobs.append(logprob)
         entropy_lower_bounds.append(entropy)
-        margins.append(margin)
-    return tuple(logprobs), tuple(entropy_lower_bounds), tuple(margins)
+    return (
+        tuple(logprobs),
+        tuple(entropy_lower_bounds),
+        tuple(margins) if margins_available else (),
+    )
+
+
+async def _read_limited_response(response: Any) -> bytes:
+    content_length = response.headers.get("content-length")
+    if content_length is not None:
+        try:
+            declared_size = int(content_length)
+        except ValueError:
+            declared_size = -1
+        if declared_size > _MAX_RESPONSE_BYTES:
+            raise InferenceError("OpenAI-compatible response exceeds the 16 MiB limit")
+    chunks: list[bytes] = []
+    received = 0
+    async for chunk in response.aiter_bytes():
+        received += len(chunk)
+        if received > _MAX_RESPONSE_BYTES:
+            raise InferenceError("OpenAI-compatible response exceeds the 16 MiB limit")
+        chunks.append(chunk)
+    return b"".join(chunks)
 
 
 def _parse_chat_completion(payload: Any, *, require_logprobs: bool) -> InferenceOutput:
@@ -239,14 +264,24 @@ class OpenAICompatibleBackend:
             payload["top_logprobs"] = self.config.top_logprobs
 
         headers = self._headers()
-        response: Any | None = None
         for attempt in range(self.config.max_retries + 1):
+            retryable = False
             try:
-                response = await self._client.post(
+                async with self._client.stream(
+                    "POST",
                     f"{self.config.base_url}/chat/completions",
                     headers=headers,
                     json=payload,
-                )
+                ) as response:
+                    retryable = response.status_code == 429 or 500 <= response.status_code < 600
+                    if retryable and attempt < self.config.max_retries:
+                        pass
+                    elif not 200 <= response.status_code < 300:
+                        raise InferenceError(
+                            f"OpenAI-compatible endpoint returned HTTP {response.status_code}"
+                        )
+                    else:
+                        body = await _read_limited_response(response)
             except (self._httpx.TimeoutException, self._httpx.TransportError) as exc:
                 if attempt >= self.config.max_retries:
                     raise InferenceError("OpenAI-compatible request failed after retries") from exc
@@ -257,30 +292,23 @@ class OpenAICompatibleBackend:
                     )
                 )
                 continue
-            if response.status_code == 429 or 500 <= response.status_code < 600:
-                if attempt < self.config.max_retries:
-                    await asyncio.sleep(
-                        min(
-                            self.config.retry_backoff_seconds * (2**attempt),
-                            _MAX_RETRY_DELAY_SECONDS,
-                        )
+            if retryable and attempt < self.config.max_retries:
+                await asyncio.sleep(
+                    min(
+                        self.config.retry_backoff_seconds * (2**attempt),
+                        _MAX_RETRY_DELAY_SECONDS,
                     )
-                    continue
-            break
-        if response is None:
-            raise InferenceError("OpenAI-compatible request produced no response")
-        if not 200 <= response.status_code < 300:
-            raise InferenceError(f"OpenAI-compatible endpoint returned HTTP {response.status_code}")
-        if len(response.content) > _MAX_RESPONSE_BYTES:
-            raise InferenceError("OpenAI-compatible response exceeds the 16 MiB limit")
-        try:
-            body = response.json()
-        except ValueError as exc:
-            raise InferenceError("OpenAI-compatible endpoint returned invalid JSON") from exc
-        return _parse_chat_completion(
-            body,
-            require_logprobs=self.config.request_logprobs,
-        )
+                )
+                continue
+            try:
+                parsed = json.loads(body)
+            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                raise InferenceError("OpenAI-compatible endpoint returned invalid JSON") from exc
+            return _parse_chat_completion(
+                parsed,
+                require_logprobs=self.config.request_logprobs,
+            )
+        raise InferenceError("OpenAI-compatible request exhausted its retry budget")
 
     async def close(self) -> None:
         if self._owns_client:
