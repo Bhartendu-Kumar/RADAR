@@ -1,4 +1,4 @@
-# RADAR Calibration
+# RADAR Calibration (Source code for Are You Sure Your LLM Is Sure? Repairing and Auditing Confidence, Accepted at ICLR'27)
 
 **RADAR** is **R**epair, **A**dopt, and **D**iagnose **A**fter
 **R**ecalibration: a provider-neutral framework for confidence reliability
