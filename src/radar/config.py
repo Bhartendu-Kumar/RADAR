@@ -3,26 +3,18 @@
 from __future__ import annotations
 
 import hashlib
-from collections.abc import Set
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
-
-import numpy as np
-import yaml
-from yaml.events import AliasEvent
 
 from radar.adoption import DEFAULT_STAKES
 from radar.audit import AuditConfig
+from radar.config_utils import integer as _integer
+from radar.config_utils import mapping as _mapping
+from radar.config_utils import number as _number
+from radar.config_utils import read_yaml
+from radar.config_utils import resolve_path as _path
 from radar.errors import ConfigurationError
 from radar.io import ColumnSpec
-
-
-class _NoAliasSafeLoader(yaml.SafeLoader):
-    def compose_node(self, parent: Any, index: Any) -> Any:
-        if self.check_event(AliasEvent):
-            raise ConfigurationError("YAML aliases are not allowed in RADAR configuration")
-        return super().compose_node(parent, index)
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,63 +80,8 @@ class PipelineConfig:
     drift: DriftConfig
 
 
-def _mapping(
-    value: Any,
-    name: str,
-    *,
-    allowed: set[str],
-    required: Set[str] = frozenset(),
-) -> dict[str, Any]:
-    if value is None:
-        value = {}
-    if not isinstance(value, dict) or not all(isinstance(key, str) for key in value):
-        raise ConfigurationError(f"{name} must be a mapping")
-    unknown = set(value) - allowed
-    missing = required - set(value)
-    if unknown:
-        raise ConfigurationError(f"{name} has unknown keys: {sorted(unknown)}")
-    if missing:
-        raise ConfigurationError(f"{name} is missing keys: {sorted(missing)}")
-    return value
-
-
-def _number(value: Any, name: str, *, low: float, high: float, inclusive: bool) -> float:
-    if isinstance(value, bool) or not isinstance(value, (int, float)):
-        raise ConfigurationError(f"{name} must be numeric")
-    result = float(value)
-    valid = low <= result <= high if inclusive else low < result < high
-    if not np.isfinite(result) or not valid:
-        brackets = "[...]" if inclusive else "(...)"
-        raise ConfigurationError(f"{name} must lie in {brackets} between {low} and {high}")
-    return result
-
-
-def _integer(value: Any, name: str, *, minimum: int) -> int:
-    if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
-        raise ConfigurationError(f"{name} must be an integer of at least {minimum}")
-    return value
-
-
-def _path(value: Any, name: str, base: Path) -> Path:
-    if not isinstance(value, str) or not value.strip():
-        raise ConfigurationError(f"{name} must be a nonempty path string")
-    path = Path(value)
-    return (base / path).resolve() if not path.is_absolute() else path.resolve()
-
-
 def load_config(path: str | Path) -> PipelineConfig:
-    source = Path(path).resolve()
-    try:
-        payload = source.read_bytes()
-    except OSError as exc:
-        raise ConfigurationError(f"cannot read configuration: {source}") from exc
-    if len(payload) > 1024 * 1024:
-        raise ConfigurationError("configuration exceeds the 1 MiB size limit")
-    try:
-        # This loader subclasses SafeLoader and additionally rejects YAML aliases.
-        raw = yaml.load(payload.decode("utf-8"), Loader=_NoAliasSafeLoader)  # noqa: S506
-    except (UnicodeDecodeError, yaml.YAMLError) as exc:
-        raise ConfigurationError("configuration is not valid UTF-8 YAML") from exc
+    source, payload, raw = read_yaml(path)
     root = _mapping(
         raw,
         "configuration",
@@ -162,6 +99,8 @@ def load_config(path: str | Path) -> PipelineConfig:
         },
         required={"version", "output_dir", "data"},
     )
+    if isinstance(root["version"], bool) or not isinstance(root["version"], int):
+        raise ConfigurationError("configuration.version must equal integer 1")
     if root["version"] != 1:
         raise ConfigurationError("configuration.version must equal 1")
     base = source.parent

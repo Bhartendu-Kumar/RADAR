@@ -1,0 +1,34 @@
+version: 1
+input: prompts.jsonl
+output: observations.csv
+
+backend:
+  type: transformers
+  model: /path/to/local/safetensors-model
+  device: auto
+  dtype: auto
+  local_files_only: true
+  use_chat_template: true
+  capture_hidden_state: true
+  hidden_state_layer: -1
+  hidden_state_pooling: mean_generated
+
+generation:
+  max_new_tokens: 128
+  temperature: 0
+  top_p: 1
+  seed: 2027
+
+signals:
+  score: token_probability
+  token_statistics: true
+  hidden_projection:
+    dimensions: 64
+    seed: 2027
+    normalize: true
+    prefix: hidden
+
+collection:
+  samples_per_prompt: 1
+  max_concurrency: 1
+  include_response_text: true

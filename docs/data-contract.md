@@ -18,6 +18,12 @@ The outcome column is required by the adoption and audit roles and cannot also
 be configured as a feature. At least one feature is required for the residual
 audit.
 
+`radar collect` writes this answer-level shape directly. Its scalar `score` is
+the configured token-probability or verbalized-confidence signal; numeric
+signal columns are suitable as probe/audit features. The optional `response`
+column is ignored by the statistical pipeline. Add bounded labels through an
+independent labeling process, then split prompts—not rows—across RADAR roles.
+
 ## Population weighting
 
 Prompts, not answers, are the independent units. For prompt `j` with `K_j`

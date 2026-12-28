@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 import sys
 from pathlib import Path
@@ -21,6 +22,8 @@ from radar.calibrators import (
 )
 from radar.config import load_config
 from radar.errors import RadarError
+from radar.inference.config import load_collection_config
+from radar.inference.workflow import execute_collection
 from radar.io import (
     ColumnSpec,
     append_csv_predictions,
@@ -67,6 +70,12 @@ def _parser() -> argparse.ArgumentParser:
     apply.add_argument("output", type=Path)
     apply.add_argument("--score-column", default="score")
     apply.add_argument("--output-column", default="radar_score")
+
+    collect = subparsers.add_parser(
+        "collect",
+        help="collect confidence signals from an explicit inference backend",
+    )
+    collect.add_argument("config", type=Path)
     return parser
 
 
@@ -127,10 +136,13 @@ def main(argv: list[str] | None = None) -> int:
             load_config(args.config)
             print(json.dumps({"config": str(args.config), "valid": True}, sort_keys=True))
         elif args.command == "run":
-            result = RadarPipeline.from_yaml(args.config).run(output_dir=args.output)
+            run_result = RadarPipeline.from_yaml(args.config).run(output_dir=args.output)
             print(
                 json.dumps(
-                    {"output_dir": str(result.output_dir), "summary": result.summary},
+                    {
+                        "output_dir": str(run_result.output_dir),
+                        "summary": run_result.summary,
+                    },
                     sort_keys=True,
                 )
             )
@@ -138,6 +150,17 @@ def main(argv: list[str] | None = None) -> int:
             _fit(args)
         elif args.command == "apply":
             _apply(args)
+        elif args.command == "collect":
+            collection_result = asyncio.run(execute_collection(load_collection_config(args.config)))
+            print(
+                json.dumps(
+                    {
+                        "output": str(collection_result.output_path),
+                        "summary": collection_result.summary,
+                    },
+                    sort_keys=True,
+                )
+            )
         return 0
     except RadarError as exc:
         print(f"error: {exc}", file=sys.stderr)
