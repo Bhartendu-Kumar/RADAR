@@ -200,6 +200,10 @@ def load_config(path: str | Path) -> PipelineConfig:
         if isinstance(exc, ConfigurationError):
             raise
         raise ConfigurationError(str(exc)) from exc
+    if columns.label is None:
+        raise ConfigurationError("columns.label is required for adoption and audit data")
+    if not columns.features:
+        raise ConfigurationError("columns.features are required for residual auditing")
 
     probe_raw = _mapping(root.get("probe"), "probe", allowed={"mode", "l2"})
     probe_mode = probe_raw.get("mode", "column")
@@ -209,14 +213,14 @@ def load_config(path: str | Path) -> PipelineConfig:
     probe = ProbeConfig(mode=probe_mode, l2=l2)
     if probe.mode == "logistic" and data.probe_train is None:
         raise ConfigurationError("data.probe_train is required for a logistic probe")
-    if probe.mode == "logistic" and not columns.features:
-        raise ConfigurationError("columns.features are required for a logistic probe")
 
     repair_raw = _mapping(root.get("repair"), "repair", allowed={"method"})
     method = repair_raw.get("method", "paic")
     if method not in {"paic", "isotonic", "temperature", "platt"}:
         raise ConfigurationError("repair.method must be paic, isotonic, temperature, or platt")
     repair = RepairConfig(method=method)
+    if repair.method == "paic" and probe.mode == "column" and columns.probe is None:
+        raise ConfigurationError("columns.probe is required for column-mode PAIC")
 
     adoption_raw = _mapping(root.get("adoption"), "adoption", allowed={"alpha", "stakes"})
     alpha = _number(

@@ -23,7 +23,7 @@ from radar.config import PipelineConfig, load_config
 from radar.data import RadarDataset
 from radar.drift import drift_report
 from radar.errors import ConfigurationError
-from radar.io import load_dataset, sha256_file
+from radar.io import load_dataset_with_fingerprint
 from radar.metrics import calibration_report, review_policy_report
 from radar.probes import LogisticProbe
 from radar.validation import require_distinct_prompt_roles
@@ -70,41 +70,55 @@ class RadarPipeline:
         columns = config.columns
         repair_needs_labels = config.repair.method != "paic"
         use_external_probe = config.probe.mode == "column"
+        role_paths = config.data.as_roles()
+        input_manifest: dict[str, dict[str, str | int]] = {}
+
+        def load_role(
+            role: str,
+            *,
+            include_labels: bool = False,
+            include_probe: bool = False,
+            include_features: bool = False,
+        ) -> RadarDataset:
+            dataset, fingerprint = load_dataset_with_fingerprint(
+                role_paths[role],
+                columns,
+                include_labels=include_labels,
+                include_probe=include_probe,
+                include_features=include_features,
+            )
+            input_manifest[role] = fingerprint.to_dict()
+            return dataset
 
         probe_train = (
             None
             if config.data.probe_train is None
-            else load_dataset(
-                config.data.probe_train,
-                columns,
+            else load_role(
+                "probe_train",
                 include_labels=True,
                 include_features=True,
             )
         )
-        repair = load_dataset(
-            config.data.repair,
-            columns,
+        repair = load_role(
+            "repair",
             include_labels=repair_needs_labels,
             include_probe=use_external_probe and config.repair.method == "paic",
             include_features=config.probe.mode == "logistic",
         )
-        adoption = load_dataset(
-            config.data.adoption,
-            columns,
+        adoption = load_role(
+            "adoption",
             include_labels=True,
         )
-        audit = load_dataset(
-            config.data.audit,
-            columns,
+        audit = load_role(
+            "audit",
             include_labels=True,
             include_features=True,
         )
         reference = (
             None
             if config.data.reference is None
-            else load_dataset(
-                config.data.reference,
-                columns,
+            else load_role(
+                "reference",
                 include_probe=use_external_probe and config.repair.method == "paic",
                 include_features=config.probe.mode == "logistic",
             )
@@ -179,13 +193,6 @@ class RadarPipeline:
                 "adoption_prompts": adoption.prompt_count,
                 "audit_prompts": audit.prompt_count,
             },
-        }
-        input_manifest = {
-            role: {
-                "sha256": sha256_file(path),
-                "bytes": path.stat().st_size,
-            }
-            for role, path in config.data.as_roles().items()
         }
         manifest = {
             "schema": "radar-run-manifest-v1",

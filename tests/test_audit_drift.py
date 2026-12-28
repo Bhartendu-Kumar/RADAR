@@ -80,7 +80,9 @@ def test_drift_report_is_descriptive_and_prompt_weighted() -> None:
         {"kernel": "unknown"},
         {"rbf_gamma": 0.0},
         {"random_features": 1},
+        {"random_features": 8193},
         {"bootstrap_draws": 10},
+        {"bootstrap_draws": 100_001},
         {"alpha": 1.0},
         {"seed": -1},
     ],
@@ -88,3 +90,19 @@ def test_drift_report_is_descriptive_and_prompt_weighted() -> None:
 def test_audit_configuration_rejects_invalid_values(arguments) -> None:
     with pytest.raises(ValidationError):
         AuditConfig(**arguments)
+
+
+def test_rbf_audit_rejects_oversized_realized_feature_map() -> None:
+    rows = 1300
+    data = RadarDataset.from_arrays(
+        prompt_ids=[f"p-{index}" for index in range(rows)],
+        scores=np.full(rows, 0.5),
+        labels=np.tile([0.0, 1.0], rows // 2),
+        features=np.ones((rows, 1)),
+    )
+    with pytest.raises(AuditError, match="memory budget"):
+        clustered_kernel_audit(
+            data,
+            data.scores,
+            config=AuditConfig(random_features=8192, bootstrap_draws=99),
+        )

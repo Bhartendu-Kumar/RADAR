@@ -63,6 +63,15 @@ class RadarDataset:
                 feature_names
             ):
                 raise ValidationError("feature_names must uniquely name every feature column")
+        prompt_ids = prompt_ids.copy()
+        scores = scores.copy()
+        labels = None if labels is None else labels.copy()
+        probe = None if probe is None else probe.copy()
+        features = None if features is None else features.copy()
+        row_ids = None if row_ids is None else row_ids.copy()
+        for array in (prompt_ids, scores, labels, probe, features, row_ids):
+            if array is not None:
+                array.flags.writeable = False
         object.__setattr__(self, "prompt_ids", prompt_ids)
         object.__setattr__(self, "scores", scores)
         object.__setattr__(self, "labels", labels)

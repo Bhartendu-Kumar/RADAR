@@ -12,6 +12,8 @@ Controls include:
 - YAML aliases disabled;
 - JSON-only models; no pickle or dynamic imports from configuration;
 - finite, bounded probability validation;
+- immutable defensive copies of validated in-memory arrays;
+- bounded audit allocations and exact input-byte provenance;
 - immutable output directories and atomic publication;
 - relative artifact names without traversal;
 - owner-only output modes on POSIX;
@@ -32,10 +34,11 @@ of the end-to-end aggregate run bundle.
 
 ## Reproducibility without leakage
 
-The manifest records SHA-256 and byte size for each role, plus the
+Each table is parsed from a private temporary snapshot. The manifest records
+the SHA-256 and byte size of those exact bytes for each role, plus the
 configuration hash and package version. It intentionally omits filenames and
-resolved paths. Keep a separate access-controlled data inventory if hashes need
-to be mapped back to source assets.
+resolved paths. Keep a separate access-controlled data inventory if hashes
+need to be mapped back to source assets.
 
 ## Dependencies
 

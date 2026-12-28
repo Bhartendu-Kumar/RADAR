@@ -1,13 +1,19 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 
 import numpy as np
 import pytest
 
 from radar.data import RadarDataset
 from radar.errors import ValidationError
-from radar.io import ColumnSpec, load_dataset
+from radar.io import (
+    ColumnSpec,
+    append_csv_predictions,
+    load_dataset,
+    load_dataset_with_fingerprint,
+)
 from radar.validation import equal_prompt_weights, require_distinct_prompt_roles
 
 
@@ -30,6 +36,22 @@ def test_dataset_prompt_reduction_and_generated_feature_names() -> None:
     assert prompt_ids.tolist() == ["b", "a"]
     assert means.tolist() == [3.0, 3.0]
     assert data.feature_names == ("feature_0",)
+
+
+def test_dataset_owns_read_only_validated_arrays() -> None:
+    scores = np.asarray([0.1, 0.9])
+    labels = np.asarray([0.0, 1.0])
+    data = RadarDataset.from_arrays(
+        prompt_ids=["p1", "p2"],
+        scores=scores,
+        labels=labels,
+    )
+    scores[0] = 0.8
+    labels[0] = 1.0
+    assert data.scores.tolist() == [0.1, 0.9]
+    assert data.require_labels().tolist() == [0.0, 1.0]
+    with pytest.raises(ValueError):
+        data.scores[0] = 0.5
 
 
 @pytest.mark.parametrize(
@@ -114,8 +136,45 @@ def test_parquet_loader_is_optional_and_column_scoped(tmp_path) -> None:
     assert data.scores.tolist() == [0.2, 0.8]
 
 
+def test_dataset_fingerprint_describes_exact_loaded_snapshot(tmp_path) -> None:
+    path = tmp_path / "data.csv"
+    original = b"prompt_id,score\np1,0.2\n"
+    path.write_bytes(original)
+    data, fingerprint = load_dataset_with_fingerprint(
+        path,
+        ColumnSpec(row_id=None),
+    )
+    path.write_text("prompt_id,score\np1,0.9\n", encoding="utf-8")
+    assert data.scores.tolist() == [0.2]
+    assert fingerprint.sha256 == hashlib.sha256(original).hexdigest()
+    assert fingerprint.size_bytes == len(original)
+
+
+def test_prediction_writer_rejects_changed_input_snapshot(tmp_path) -> None:
+    path = tmp_path / "data.csv"
+    output = tmp_path / "output.csv"
+    path.write_text("prompt_id,score\np1,0.2\n", encoding="utf-8")
+    _, fingerprint = load_dataset_with_fingerprint(
+        path,
+        ColumnSpec(row_id=None),
+    )
+    path.write_text("prompt_id,score\np1,0.9\n", encoding="utf-8")
+    with pytest.raises(ValidationError, match="changed"):
+        append_csv_predictions(
+            path,
+            output,
+            np.asarray([0.2]),
+            expected_fingerprint=fingerprint,
+        )
+    assert not output.exists()
+
+
 def test_column_mapping_rejects_unknown_and_invalid_features() -> None:
     with pytest.raises(ValidationError, match="unknown"):
         ColumnSpec.from_mapping({"not_a_column": "x"})
     with pytest.raises(ValidationError, match="features"):
         ColumnSpec.from_mapping({"features": "feature"})
+    with pytest.raises(ValidationError, match="duplicates"):
+        ColumnSpec.from_mapping({"features": ["feature", "feature"]})
+    with pytest.raises(ValidationError, match="label"):
+        ColumnSpec.from_mapping({"label": "outcome", "features": ["outcome"]})

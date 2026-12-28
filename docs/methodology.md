@@ -50,6 +50,10 @@ approximate the null distribution.
 finite-dimensional random Fourier feature map for an RBF kernel. The random
 map is selected from the configured seed without using labels.
 
+To prevent accidental resource exhaustion, `random_features` is capped at
+8,192, `bootstrap_draws` at 100,000, and the realized random-feature and
+multiplier batches are checked against fixed memory budgets before allocation.
+
 The multiplier result is asymptotic and requires independent prompt clusters,
 a score and feature map fixed independently of audit labels, bounded outcomes,
 and nondegenerate prompt-level covariance. RADAR raises an error rather than

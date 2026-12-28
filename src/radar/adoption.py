@@ -127,6 +127,12 @@ def paired_betting_adoption(
         raise ValidationError("baseline score count does not match the dataset")
     if not candidates:
         raise ValidationError("at least one candidate is required")
+    if not isinstance(baseline_name, str) or not baseline_name.strip():
+        raise ValidationError("baseline_name must be a nonempty string")
+    if any(not isinstance(name, str) or not name.strip() for name in candidates):
+        raise ValidationError("candidate names must be nonempty strings")
+    if baseline_name in candidates:
+        raise ValidationError("baseline_name must be distinct from every candidate name")
     if set(candidates) != set(max_score_changes):
         raise ValidationError("max_score_changes must name exactly the candidate family")
     if not np.isfinite(alpha) or not 0.0 < alpha < 1.0:

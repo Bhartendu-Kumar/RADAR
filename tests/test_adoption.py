@@ -5,7 +5,7 @@ import pytest
 
 from radar.adoption import paired_betting_adoption
 from radar.data import RadarDataset
-from radar.errors import AdoptionError
+from radar.errors import AdoptionError, ValidationError
 
 
 def labeled_zeros(prompts: int = 30) -> RadarDataset:
@@ -81,3 +81,14 @@ def test_identical_candidate_has_zero_evalue_and_is_not_adopted() -> None:
     assert not report.adopted
     assert report.candidates[0].log_e_value == 0.0
     assert report.candidates[0].first_certified_prompt is None
+
+
+def test_baseline_name_cannot_collide_with_candidate() -> None:
+    data = labeled_zeros()
+    with pytest.raises(ValidationError, match="distinct"):
+        paired_betting_adoption(
+            data,
+            baseline_scores=np.ones(30),
+            candidates={"original": np.zeros(30)},
+            max_score_changes={"original": 1.0},
+        )

@@ -33,9 +33,16 @@ def atomic_write_json(path: Path, value: Any, *, require_new: bool = False) -> N
             handle.flush()
             os.fsync(handle.fileno())
         temporary.chmod(0o600)
-        if require_new and destination.exists():
-            raise ArtifactError(f"refusing to overwrite existing artifact: {path}")
-        os.replace(temporary, destination)
+        if require_new:
+            try:
+                os.link(temporary, destination)
+            except FileExistsError as exc:
+                raise ArtifactError(f"refusing to overwrite existing artifact: {path}") from exc
+            except OSError as exc:
+                raise ArtifactError(f"cannot atomically publish new artifact: {path}") from exc
+            temporary.unlink()
+        else:
+            os.replace(temporary, destination)
     except Exception:
         temporary.unlink(missing_ok=True)
         raise
