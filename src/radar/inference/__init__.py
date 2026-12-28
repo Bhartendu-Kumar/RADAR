@@ -7,6 +7,7 @@ from radar.inference.config import (
 )
 from radar.inference.io import read_prompt_jsonl, write_observations_csv
 from radar.inference.protocols import FeatureExtractor, InferenceBackend, ScoreExtractor
+from radar.inference.providers import provider_catalog
 from radar.inference.runner import CollectionSettings, collect_observations, run_collection
 from radar.inference.signals import (
     HiddenStateProjectionFeatures,
@@ -42,6 +43,7 @@ __all__ = [
     "execute_collection",
     "load_collection_config",
     "read_prompt_jsonl",
+    "provider_catalog",
     "run_collection",
     "write_observations_csv",
 ]

@@ -11,12 +11,21 @@ from typing import Literal
 from radar.config_utils import integer, mapping, number, read_yaml, resolve_path
 from radar.errors import ConfigurationError, ValidationError
 from radar.inference.backends import (
+    AnthropicBackend,
+    AnthropicConfig,
+    AzureOpenAIBackend,
+    AzureOpenAIConfig,
+    BedrockBackend,
+    BedrockConfig,
+    GoogleBackend,
+    GoogleConfig,
     OpenAICompatibleBackend,
     OpenAICompatibleConfig,
     TransformersBackend,
     TransformersConfig,
 )
 from radar.inference.protocols import FeatureExtractor, InferenceBackend, ScoreExtractor
+from radar.inference.providers import OPENAI_COMPATIBLE_PRESETS
 from radar.inference.runner import CollectionSettings
 from radar.inference.signals import (
     HiddenStateProjectionFeatures,
@@ -26,7 +35,14 @@ from radar.inference.signals import (
 )
 from radar.inference.types import GenerationConfig
 
-BackendConfig = OpenAICompatibleConfig | TransformersConfig
+BackendConfig = (
+    OpenAICompatibleConfig
+    | AzureOpenAIConfig
+    | AnthropicConfig
+    | GoogleConfig
+    | BedrockConfig
+    | TransformersConfig
+)
 _ENVIRONMENT_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 
@@ -64,7 +80,17 @@ def _optional_environment_name(value: object, name: str) -> str | None:
     return value
 
 
-def _openai_backend(raw: dict[str, object]) -> OpenAICompatibleConfig:
+def _required_environment_name(value: object, name: str) -> str:
+    output = _optional_environment_name(value, name)
+    if output is None:
+        raise ConfigurationError(f"{name} must be an environment variable name")
+    return output
+
+
+def _openai_backend(
+    raw: dict[str, object],
+    provider_type: str,
+) -> OpenAICompatibleConfig:
     values = mapping(
         raw,
         "backend",
@@ -79,20 +105,123 @@ def _openai_backend(raw: dict[str, object]) -> OpenAICompatibleConfig:
             "retry_backoff_seconds",
             "request_logprobs",
             "top_logprobs",
+            "max_tokens_field",
+            "logprob_format",
+            "send_temperature",
         },
         required={"type", "model"},
     )
+    preset = OPENAI_COMPATIBLE_PRESETS.get(provider_type)
+    default_base_url = "https://api.openai.com/v1" if preset is None else preset.default_base_url
+    if default_base_url is None:
+        raise ConfigurationError(f"provider {provider_type} requires backend.base_url")
+    default_api_key_env = (
+        "OPENAI_API_KEY"
+        if preset is None
+        else (None if preset.credential == "none" else preset.credential)
+    )
+    default_logprobs = True if preset is None else preset.default_request_logprobs
+    request_logprobs = _boolean(
+        values.get("request_logprobs", default_logprobs),
+        "backend.request_logprobs",
+    )
+    if (
+        preset is not None
+        and preset.token_logprobs == "no"  # noqa: S105
+        and request_logprobs
+    ):
+        raise ConfigurationError(f"{provider_type} does not expose token log probabilities")
     try:
         return OpenAICompatibleConfig(
             model=values["model"],
-            base_url=values.get("base_url", "https://api.openai.com/v1"),
+            provider=provider_type,
+            base_url=values.get("base_url", default_base_url),
             api_key_env=_optional_environment_name(
-                values.get("api_key_env", "OPENAI_API_KEY"),
+                values.get("api_key_env", default_api_key_env),
                 "backend.api_key_env",
             ),
             organization_env=_optional_environment_name(
                 values.get("organization_env"),
                 "backend.organization_env",
+            ),
+            timeout_seconds=number(
+                values.get("timeout_seconds", 60.0),
+                "backend.timeout_seconds",
+                low=0.1,
+                high=3600.0,
+                inclusive=True,
+            ),
+            max_retries=integer(
+                values.get("max_retries", 3),
+                "backend.max_retries",
+                minimum=0,
+                maximum=10,
+            ),
+            retry_backoff_seconds=number(
+                values.get("retry_backoff_seconds", 1.0),
+                "backend.retry_backoff_seconds",
+                low=0.0,
+                high=60.0,
+                inclusive=True,
+            ),
+            request_logprobs=request_logprobs,
+            top_logprobs=integer(
+                values.get("top_logprobs", 5),
+                "backend.top_logprobs",
+                minimum=1,
+                maximum=20,
+            ),
+            max_tokens_field=values.get(
+                "max_tokens_field",
+                "max_tokens" if preset is None else preset.max_tokens_field,
+            ),
+            logprob_format=values.get(
+                "logprob_format",
+                "openai" if preset is None else preset.logprob_format,
+            ),
+            seed_supported=True if preset is None else preset.seed_supported,
+            send_temperature=_boolean(
+                values.get("send_temperature", True),
+                "backend.send_temperature",
+            ),
+        )
+    except ValidationError as exc:
+        raise ConfigurationError(str(exc)) from exc
+
+
+def _azure_backend(raw: dict[str, object]) -> AzureOpenAIConfig:
+    values = mapping(
+        raw,
+        "backend",
+        allowed={
+            "type",
+            "deployment",
+            "endpoint",
+            "api_version",
+            "api_key_env",
+            "bearer_token_env",
+            "timeout_seconds",
+            "max_retries",
+            "retry_backoff_seconds",
+            "request_logprobs",
+            "top_logprobs",
+            "max_tokens_field",
+            "send_temperature",
+        },
+        required={"type", "deployment", "endpoint"},
+    )
+    try:
+        return AzureOpenAIConfig(
+            deployment=values["deployment"],
+            endpoint=values["endpoint"],
+            api_version=values.get("api_version", "2024-10-21"),
+            api_key_env=_optional_environment_name(
+                values.get("api_key_env", "AZURE_OPENAI_API_KEY"),
+                "backend.api_key_env",
+            ),
+            bearer_token_env=_optional_environment_name(
+                values.get("bearer_token_env"),
+                "backend.bearer_token_env",
             ),
             timeout_seconds=number(
                 values.get("timeout_seconds", 60.0),
@@ -124,6 +253,156 @@ def _openai_backend(raw: dict[str, object]) -> OpenAICompatibleConfig:
                 minimum=1,
                 maximum=20,
             ),
+            max_tokens_field=values.get("max_tokens_field", "max_tokens"),
+            send_temperature=_boolean(
+                values.get("send_temperature", True),
+                "backend.send_temperature",
+            ),
+        )
+    except ValidationError as exc:
+        raise ConfigurationError(str(exc)) from exc
+
+
+def _anthropic_backend(raw: dict[str, object]) -> AnthropicConfig:
+    values = mapping(
+        raw,
+        "backend",
+        allowed={
+            "type",
+            "model",
+            "base_url",
+            "api_key_env",
+            "anthropic_version",
+            "timeout_seconds",
+            "max_retries",
+            "retry_backoff_seconds",
+        },
+        required={"type", "model"},
+    )
+    try:
+        return AnthropicConfig(
+            model=values["model"],
+            base_url=values.get("base_url", "https://api.anthropic.com/v1"),
+            api_key_env=_required_environment_name(
+                values.get("api_key_env", "ANTHROPIC_API_KEY"),
+                "backend.api_key_env",
+            ),
+            anthropic_version=values.get("anthropic_version", "2023-06-01"),
+            timeout_seconds=number(
+                values.get("timeout_seconds", 60.0),
+                "backend.timeout_seconds",
+                low=0.1,
+                high=3600.0,
+                inclusive=True,
+            ),
+            max_retries=integer(
+                values.get("max_retries", 3),
+                "backend.max_retries",
+                minimum=0,
+                maximum=10,
+            ),
+            retry_backoff_seconds=number(
+                values.get("retry_backoff_seconds", 1.0),
+                "backend.retry_backoff_seconds",
+                low=0.0,
+                high=60.0,
+                inclusive=True,
+            ),
+        )
+    except ValidationError as exc:
+        raise ConfigurationError(str(exc)) from exc
+
+
+def _google_backend(raw: dict[str, object], provider_type: str) -> GoogleConfig:
+    provider: Literal["gemini", "vertex_ai"] = (
+        "gemini" if provider_type == "gemini" else "vertex_ai"
+    )
+    provider_fields = (
+        {"base_url", "api_key_env"}
+        if provider_type == "gemini"
+        else {"project", "location", "vertex_endpoint", "access_token_env"}
+    )
+    values = mapping(
+        raw,
+        "backend",
+        allowed={
+            "type",
+            "model",
+            "timeout_seconds",
+            "max_retries",
+            "retry_backoff_seconds",
+            "request_logprobs",
+            "top_logprobs",
+        }
+        | provider_fields,
+        required={"type", "model"},
+    )
+    try:
+        return GoogleConfig(
+            model=values["model"],
+            provider=provider,
+            project=values.get("project"),
+            location=values.get("location", "us-central1"),
+            base_url=values.get(
+                "base_url",
+                "https://generativelanguage.googleapis.com/v1beta",
+            ),
+            vertex_endpoint=values.get("vertex_endpoint"),
+            api_key_env=_required_environment_name(
+                values.get("api_key_env", "GEMINI_API_KEY"),
+                "backend.api_key_env",
+            ),
+            access_token_env=_required_environment_name(
+                values.get("access_token_env", "GOOGLE_OAUTH_ACCESS_TOKEN"),
+                "backend.access_token_env",
+            ),
+            timeout_seconds=number(
+                values.get("timeout_seconds", 60.0),
+                "backend.timeout_seconds",
+                low=0.1,
+                high=3600.0,
+                inclusive=True,
+            ),
+            max_retries=integer(
+                values.get("max_retries", 3),
+                "backend.max_retries",
+                minimum=0,
+                maximum=10,
+            ),
+            retry_backoff_seconds=number(
+                values.get("retry_backoff_seconds", 1.0),
+                "backend.retry_backoff_seconds",
+                low=0.0,
+                high=60.0,
+                inclusive=True,
+            ),
+            request_logprobs=_boolean(
+                values.get("request_logprobs", True),
+                "backend.request_logprobs",
+            ),
+            top_logprobs=integer(
+                values.get("top_logprobs", 5),
+                "backend.top_logprobs",
+                minimum=1,
+                maximum=20,
+            ),
+        )
+    except ValidationError as exc:
+        raise ConfigurationError(str(exc)) from exc
+
+
+def _bedrock_backend(raw: dict[str, object]) -> BedrockConfig:
+    values = mapping(
+        raw,
+        "backend",
+        allowed={"type", "model", "region", "profile"},
+        required={"type", "model"},
+    )
+    try:
+        return BedrockConfig(
+            model=values["model"],
+            region=values.get("region"),
+            profile=values.get("profile"),
         )
     except ValidationError as exc:
         raise ConfigurationError(str(exc)) from exc
@@ -211,12 +490,34 @@ def load_collection_config(path: str | Path) -> CollectionConfig:
         required={"type"},
     )
     backend_type = backend_raw["type"]
-    if backend_type == "openai_compatible":
-        backend: BackendConfig = _openai_backend(backend_raw)
+    if not isinstance(backend_type, str):
+        raise ConfigurationError("backend.type must be a string")
+    if backend_type == "openai_compatible" or backend_type in OPENAI_COMPATIBLE_PRESETS:
+        backend: BackendConfig = _openai_backend(backend_raw, backend_type)
+    elif backend_type == "azure_openai":
+        backend = _azure_backend(backend_raw)
+    elif backend_type == "anthropic":
+        backend = _anthropic_backend(backend_raw)
+    elif backend_type in {"gemini", "vertex_ai"}:
+        backend = _google_backend(backend_raw, backend_type)
+    elif backend_type == "bedrock":
+        backend = _bedrock_backend(backend_raw)
     elif backend_type == "transformers":
         backend = _transformers_backend(backend_raw)
     else:
-        raise ConfigurationError("backend.type must be openai_compatible or transformers")
+        supported = sorted(
+            {
+                "anthropic",
+                "azure_openai",
+                "bedrock",
+                "gemini",
+                "openai_compatible",
+                "transformers",
+                "vertex_ai",
+                *OPENAI_COMPATIBLE_PRESETS,
+            }
+        )
+        raise ConfigurationError(f"backend.type must be one of: {', '.join(supported)}")
 
     generation_raw = mapping(
         root.get("generation"),
@@ -256,6 +557,12 @@ def load_collection_config(path: str | Path) -> CollectionConfig:
         )
     except ValidationError as exc:
         raise ConfigurationError(str(exc)) from exc
+    if (
+        isinstance(backend, OpenAICompatibleConfig)
+        and generation.seed is not None
+        and not backend.seed_supported
+    ):
+        raise ConfigurationError(f"generation.seed is not supported by {backend_type}")
 
     signals_raw = mapping(
         root.get("signals"),
@@ -306,13 +613,27 @@ def load_collection_config(path: str | Path) -> CollectionConfig:
             )
         except ValidationError as exc:
             raise ConfigurationError(str(exc)) from exc
-    if isinstance(backend, OpenAICompatibleConfig):
+    if isinstance(backend, (OpenAICompatibleConfig, AzureOpenAIConfig, GoogleConfig)):
         if hidden_projection is not None:
             raise ConfigurationError(
                 "hidden_projection is available only for the Transformers backend"
             )
         if (score == "token_probability" or token_statistics) and not backend.request_logprobs:
             raise ConfigurationError("token signals require backend.request_logprobs to be true")
+    if isinstance(backend, (AnthropicConfig, BedrockConfig)):
+        if score == "token_probability" or token_statistics:
+            raise ConfigurationError(
+                f"{backend_type} does not expose portable token log probabilities; "
+                "use verbalized_confidence with token_statistics disabled"
+            )
+        if hidden_projection is not None:
+            raise ConfigurationError(
+                "hidden_projection is available only for the Transformers backend"
+            )
+        if generation.seed is not None:
+            raise ConfigurationError(f"generation.seed is not supported by {backend_type}")
+        if generation.temperature > 1.0:
+            raise ConfigurationError(f"generation.temperature must not exceed 1 for {backend_type}")
     if isinstance(backend, TransformersConfig):
         if hidden_projection is not None and not backend.capture_hidden_state:
             raise ConfigurationError(
@@ -372,6 +693,14 @@ def load_collection_config(path: str | Path) -> CollectionConfig:
 def build_backend(config: BackendConfig) -> InferenceBackend:
     if isinstance(config, OpenAICompatibleConfig):
         return OpenAICompatibleBackend(config)
+    if isinstance(config, AzureOpenAIConfig):
+        return AzureOpenAIBackend(config)
+    if isinstance(config, AnthropicConfig):
+        return AnthropicBackend(config)
+    if isinstance(config, GoogleConfig):
+        return GoogleBackend(config)
+    if isinstance(config, BedrockConfig):
+        return BedrockBackend(config)
     return TransformersBackend(config)
 
 

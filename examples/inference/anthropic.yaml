@@ -1,0 +1,23 @@
+version: 1
+input: prompts-confidence.jsonl
+output: ../../runs/inference/anthropic-observations.csv
+
+backend:
+  type: anthropic
+  model: replace-with-claude-model
+  api_key_env: ANTHROPIC_API_KEY
+
+generation:
+  max_new_tokens: 128
+  temperature: 0
+  top_p: 1
+
+signals:
+  score: verbalized_confidence
+  verbalized_field: confidence
+  token_statistics: false
+
+collection:
+  samples_per_prompt: 1
+  max_concurrency: 4
+  include_response_text: true

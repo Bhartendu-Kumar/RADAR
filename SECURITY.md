@@ -36,5 +36,8 @@ permissions, encryption, retention controls, and an isolated environment
 appropriate to your data. CSV and Parquet parsers are dependencies, not a
 malware sandbox; do not process hostile files on a privileged host.
 
-Never put credentials in configuration files. RADAR does not need API keys,
-cloud subscriptions, model endpoints, or GPU configuration.
+Never put credentials in configuration files. The statistical workflow does
+not need API keys, cloud subscriptions, model endpoints, or GPU
+configuration. The opt-in collection workflow resolves named environment
+variables or standard cloud credential chains at runtime and must run with a
+least-privilege account.

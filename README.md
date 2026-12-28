@@ -19,14 +19,15 @@ Confidence*. It turns the paper's three stages into one reproducible workflow:
 
 The statistical core does not call an LLM provider, inspect cloud settings,
 download models, or require a GPU. Users can supply ordinary CSV or Parquet
-tables directly. An optional, explicit `radar collect` layer can also create
-those tables from OpenAI-compatible endpoints or local Hugging Face
+tables directly. An optional, explicit `radar collect` layer can also create those tables through native Azure
+OpenAI, Anthropic, Gemini, Vertex AI, and Bedrock APIs; maintained
+OpenAI-compatible hosted and GPU-server presets; or local Hugging Face
 Transformers models without coupling provider code to the RADAR method.
 
-> **Release status:** `0.1.0` is the first public API. The software is suitable
-> for research and evaluation, not a safety certification system. The
-> provider-neutral inference foundation is currently unreleased development
-> for `0.2.0`.
+> **Release status:** `0.2.0` adds the provider-neutral collection API and
+> maintained native, hosted, GPU-server, and local-model integrations. The
+> software is suitable for research and evaluation, not a safety
+> certification system.
 
 ## Install
 
@@ -45,11 +46,14 @@ python -m pip install -e '.[parquet]'
 Inference integrations are separate optional dependencies:
 
 ```bash
-# Hosted or self-hosted OpenAI-compatible HTTP endpoints
-python -m pip install -e '.[openai-compatible]'
+# All hosted/native API integrations
+python -m pip install -e '.[providers]'
 
 # Local Hugging Face causal language models
 python -m pip install -e '.[transformers]'
+
+# Show built-in providers, credential sources, and signal capabilities
+radar providers
 ```
 
 ## Collect model confidence and features
@@ -64,16 +68,23 @@ export OPENAI_API_KEY='...'
 radar collect examples/inference/openai-compatible.yaml
 ```
 
-The OpenAI-compatible adapter works with hosted services and compatible local
-servers such as vLLM, TGI, Ollama, or LM Studio when their chat-completions
-implementation returns the requested log probabilities. The Transformers
-adapter supports full-vocabulary token statistics and deterministic projected
-hidden-state features. Model downloads are disabled by default.
+Native adapters cover Azure OpenAI, Anthropic, Gemini, Vertex AI, and Bedrock.
+Presets cover OpenAI, OpenRouter, Together, Fireworks, Groq, DeepSeek,
+Mistral, xAI, Cerebras, SambaNova, NVIDIA NIM, Hugging Face Inference
+Providers, Perplexity, Cohere, vLLM, SGLang, TGI, Ollama, and LM Studio.
+Arbitrary RunPod, Modal, Baseten, or private deployments work through an
+explicit OpenAI-compatible base URL.
 
-API keys are read only from the configured environment variable at request
-time. They are never accepted as YAML values, written to output, or retained
-in manifests. Custom backends and score/feature extractors implement public
-Python protocols; YAML never imports executable plugins.
+Token-logprob collection is enabled only where the provider/model supports it.
+Else, RADAR accepts strict-JSON verbalized confidence. Local Transformers adds
+full-vocabulary token statistics and deterministic projected hidden-state
+features; model downloads are disabled by default.
+
+API keys are read only from configured environment variables at request time;
+Vertex can use Google ADC and Bedrock uses the standard AWS credential chain.
+Secrets are never accepted as YAML values, written to output, or retained in
+manifests. Custom backends and score/feature extractors implement public Python
+protocols; YAML never imports executable plugins.
 
 See [inference integrations](docs/inference-integrations.md) and the
 [collection examples](examples/inference/README.md).
@@ -205,7 +216,8 @@ See [architecture](docs/architecture.md) for extension boundaries.
 
 RADAR has no telemetry. The statistical core has no network code; only the
 explicit collection workflow may contact a configured endpoint or download a
-model when the user enables downloads. RADAR rejects YAML aliases, unsafe
+model when the user enables downloads. Collection credentials are runtime-only
+environment or standard cloud-chain inputs. RADAR rejects YAML aliases, unsafe
 model formats, unexpected configuration keys, nonfinite probabilities,
 overlapping experimental roles, and overwriting existing runs. Artifacts are
 created with owner-only permissions where the platform supports POSIX modes.

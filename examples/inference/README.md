@@ -1,36 +1,46 @@
 # Inference Collection Examples
 
-These configurations demonstrate the opt-in collection layer. They do not
-contain credentials, endpoints tied to an organization, private data, or model
-weights.
+These validation-tested configurations demonstrate the opt-in collection
+layer. They contain no credentials, organization endpoints, private data, or
+model weights.
 
-## OpenAI-compatible endpoint
+| File | Integration | Signal |
+|---|---|---|
+| `openai-compatible.yaml` | Explicit compatible endpoint | token probability |
+| `azure-openai.yaml` | Native Azure deployment | token probability |
+| `anthropic.yaml` | Native Anthropic Messages | verbalized confidence |
+| `gemini.yaml` | Gemini Developer API | token probability |
+| `vertex-ai.yaml` | Vertex AI with ADC or access token | token probability |
+| `bedrock.yaml` | Bedrock Converse with AWS credential chain | verbalized confidence |
+| `openrouter.yaml` | Hosted provider preset | verbalized confidence |
+| `vllm.yaml` | Local GPU server preset | token probability |
+| `transformers.yaml` | Local model and hidden states | token probability |
 
-Install the extra, set the runtime key, and run:
-
-```bash
-python -m pip install -e '.[openai-compatible]'
-export OPENAI_API_KEY='...'
-radar collect examples/inference/openai-compatible.yaml
-```
-
-For a local compatible server, change `base_url` and set `api_key_env: null`.
-The server must support chat-completions token log probabilities for the
-configured token score and features.
-
-## Local Transformers model
-
-Install the extra and replace `/path/to/local/safetensors-model`:
+Install the required extra, replace model/project/endpoint placeholders, set
+the documented runtime credential, and collect:
 
 ```bash
-python -m pip install -e '.[transformers]'
-radar collect examples/inference/transformers.yaml
+python -m pip install -e '.[providers]'
+export ANTHROPIC_API_KEY='...'
+radar collect examples/inference/anthropic.yaml
 ```
 
-The example does not download a model. To allow Hugging Face file resolution,
-set `local_files_only: false` explicitly; use `HF_TOKEN` for a gated model.
+`prompts-confidence.jsonl` demonstrates the strict response contract required
+by `verbalized_confidence`: one JSON object with a numeric `confidence` in
+`[0, 1]`, with no markdown or surrounding text. Production prompts should
+also define the task and correctness criterion precisely.
 
-The commands write distinct files under the ignored `runs/inference/`
-directory with owner-only permissions on POSIX and refuse to overwrite them.
-Add labels independently and construct prompt-disjoint repair, adoption, and
-audit tables before running the RADAR statistical workflow.
+For a custom compatible endpoint, edit `openai-compatible.yaml`. Use HTTPS for
+remote endpoints; plain HTTP is accepted only for loopback hosts. For RunPod,
+Modal, Baseten, or a private gateway, set its deployment-specific compatible
+base URL and the name of the environment variable holding its API key.
+
+For local Transformers, install `.[transformers]` and replace the local model
+path. Downloads are disabled in the example. Set `local_files_only: false`
+explicitly to permit Hugging Face resolution; use `HF_TOKEN` for a gated
+model.
+
+Commands write distinct files under ignored `runs/inference/` with owner-only
+permissions on POSIX and refuse to overwrite them. Add labels independently
+and construct prompt-disjoint repair, adoption, and audit tables before
+running the RADAR statistical workflow.

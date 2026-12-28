@@ -1,0 +1,2 @@
+{"prompt_id":"example-001","prompt":"Return a one-sentence explanation of why calibration matters.","system_prompt":"Return exactly one JSON object with an answer string and a confidence number from 0 to 1. Do not include markdown or any text outside the JSON object."}
+{"prompt_id":"example-002","prompt":"Name one limitation of raw language-model confidence.","system_prompt":"Return exactly one JSON object with an answer string and a confidence number from 0 to 1. Do not include markdown or any text outside the JSON object."}

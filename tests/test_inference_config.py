@@ -9,7 +9,14 @@ import pytest
 
 from radar.cli import main
 from radar.errors import ArtifactError, ConfigurationError
-from radar.inference.backends import OpenAICompatibleConfig, TransformersConfig
+from radar.inference.backends import (
+    AnthropicConfig,
+    AzureOpenAIConfig,
+    BedrockConfig,
+    GoogleConfig,
+    OpenAICompatibleConfig,
+    TransformersConfig,
+)
 from radar.inference.config import (
     build_backend,
     build_feature_extractors,
@@ -54,11 +61,13 @@ def test_collection_config_loads_openai_and_transformers(tmp_path) -> None:
             "  type: openai_compatible\n"
             "  model: hosted-model\n"
             "  base_url: http://localhost:8000/v1\n"
-            "  api_key_env: null",
+            "  api_key_env: null\n"
+            "  send_temperature: false",
         )
     )
     assert isinstance(openai.backend, OpenAICompatibleConfig)
     assert openai.generation.top_p == 1.0
+    assert not openai.backend.send_temperature
     assert openai.collection.samples_per_prompt == 2
     assert openai.input_path == tmp_path / "prompts.jsonl"
     assert isinstance(build_score_extractor(openai.signals), TokenProbabilityScore)
@@ -108,16 +117,135 @@ collection:
     assert local.signals.hidden_projection.dimensions == 8
 
 
+@pytest.mark.parametrize(
+    ("backend", "signals", "expected_type"),
+    [
+        (
+            "  type: groq\n  model: hosted-model",
+            "  score: verbalized_confidence\n  token_statistics: false",
+            OpenAICompatibleConfig,
+        ),
+        (
+            "  type: together\n  model: hosted-model",
+            "  score: token_probability\n  token_statistics: true",
+            OpenAICompatibleConfig,
+        ),
+        (
+            "  type: azure_openai\n"
+            "  deployment: deployment\n"
+            "  endpoint: https://example.openai.azure.com",
+            "  score: token_probability\n  token_statistics: true",
+            AzureOpenAIConfig,
+        ),
+        (
+            "  type: anthropic\n  model: claude-model",
+            "  score: verbalized_confidence\n  token_statistics: false",
+            AnthropicConfig,
+        ),
+        (
+            "  type: gemini\n  model: gemini-model",
+            "  score: token_probability\n  token_statistics: true",
+            GoogleConfig,
+        ),
+        (
+            "  type: vertex_ai\n  model: gemini-model\n  project: project",
+            "  score: token_probability\n  token_statistics: true",
+            GoogleConfig,
+        ),
+        (
+            "  type: bedrock\n  model: provider.model\n  region: us-east-1",
+            "  score: verbalized_confidence\n  token_statistics: false",
+            BedrockConfig,
+        ),
+    ],
+)
+def test_collection_config_loads_provider_backends(
+    tmp_path,
+    backend: str,
+    signals: str,
+    expected_type,
+) -> None:
+    config = load_collection_config(write_config(tmp_path, backend, signals))
+    assert isinstance(config.backend, expected_type)
+    if backend.startswith("  type: groq"):
+        assert config.backend.provider == "groq"
+        assert config.backend.base_url == "https://api.groq.com/openai/v1"
+        assert config.backend.api_key_env == "GROQ_API_KEY"
+    if backend.startswith("  type: together"):
+        assert config.backend.base_url == "https://api.together.ai/v1"
+        assert config.backend.logprob_format == "legacy"
+        assert config.backend.request_logprobs
+
+
+def test_provider_capabilities_fail_before_network_access(tmp_path) -> None:
+    with pytest.raises(ConfigurationError, match="does not expose"):
+        load_collection_config(
+            write_config(
+                tmp_path,
+                "  type: groq\n  model: hosted-model\n  request_logprobs: true",
+            )
+        )
+
+    path = write_config(
+        tmp_path,
+        "  type: perplexity\n  model: hosted-model",
+        "  score: verbalized_confidence\n  token_statistics: false",
+    )
+    path.write_text(
+        path.read_text(encoding="utf-8").replace(
+            "  temperature: 0\n",
+            "  temperature: 0\n  seed: 1\n",
+        ),
+        encoding="utf-8",
+    )
+    with pytest.raises(ConfigurationError, match="seed is not supported"):
+        load_collection_config(path)
+
+
+@pytest.mark.parametrize(
+    "backend",
+    [
+        "  type: gemini\n  model: model\n  project: ignored",
+        "  type: vertex_ai\n"
+        "  model: model\n"
+        "  project: project\n"
+        "  base_url: https://ignored.example.com",
+    ],
+)
+def test_google_backends_reject_inapplicable_settings(tmp_path, backend) -> None:
+    with pytest.raises(ConfigurationError, match="unknown keys"):
+        load_collection_config(write_config(tmp_path, backend))
+
+
 def test_public_collection_examples_are_valid() -> None:
     root = Path(__file__).resolve().parents[1]
-    openai = load_collection_config(root / "examples/inference/openai-compatible.yaml")
-    local = load_collection_config(root / "examples/inference/transformers.yaml")
+    example_directory = root / "examples/inference"
+    configs = {
+        path.name: load_collection_config(path) for path in sorted(example_directory.glob("*.yaml"))
+    }
+    openai = configs["openai-compatible.yaml"]
+    local = configs["transformers.yaml"]
     assert isinstance(openai.backend, OpenAICompatibleConfig)
     assert isinstance(local.backend, TransformersConfig)
+    assert isinstance(configs["azure-openai.yaml"].backend, AzureOpenAIConfig)
+    assert isinstance(configs["anthropic.yaml"].backend, AnthropicConfig)
+    assert isinstance(configs["gemini.yaml"].backend, GoogleConfig)
+    assert isinstance(configs["vertex-ai.yaml"].backend, GoogleConfig)
+    assert isinstance(configs["bedrock.yaml"].backend, BedrockConfig)
+    assert configs["openrouter.yaml"].backend.provider == "openrouter"
+    assert configs["vllm.yaml"].backend.provider == "vllm"
     assert openai.output_path == root / "runs/inference/openai-observations.csv"
     assert local.output_path == root / "runs/inference/transformers-observations.csv"
     assert (
         len((root / "examples/inference/prompts.jsonl").read_text(encoding="utf-8").splitlines())
+        == 2
+    )
+    assert (
+        len(
+            (example_directory / "prompts-confidence.jsonl")
+            .read_text(encoding="utf-8")
+            .splitlines()
+        )
         == 2
     )
 
@@ -146,6 +274,11 @@ def test_public_collection_examples_are_valid() -> None:
             "  type: transformers\n  model: ./model\n  capture_hidden_state: false",
             "  score: token_probability\n  token_statistics: true\n  hidden_projection: {}",
             "capture_hidden_state",
+        ),
+        (
+            "  type: anthropic\n  model: claude-model",
+            "  score: token_probability\n  token_statistics: true",
+            "does not expose",
         ),
     ],
 )
