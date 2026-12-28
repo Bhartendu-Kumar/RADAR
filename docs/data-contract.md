@@ -14,6 +14,9 @@ RADAR accepts UTF-8 CSV and, with the `parquet` extra, Parquet.
 | Audit/probe features | configured list | float | Finite numeric matrix |
 
 Extra columns are ignored and are never copied to artifacts.
+The outcome column is required by the adoption and audit roles and cannot also
+be configured as a feature. At least one feature is required for the residual
+audit.
 
 ## Population weighting
 

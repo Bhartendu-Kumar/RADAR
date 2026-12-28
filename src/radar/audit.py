@@ -12,6 +12,11 @@ from radar.data import RadarDataset
 from radar.errors import AuditError, ValidationError
 from radar.validation import FloatArray, probability_vector
 
+MAX_RANDOM_FEATURES = 8192
+MAX_BOOTSTRAP_DRAWS = 100_000
+_MAX_RFF_ELEMENTS = 10_000_000
+_MAX_MULTIPLIER_ELEMENTS = 1_000_000
+
 
 @dataclass(frozen=True, slots=True)
 class AuditConfig:
@@ -31,14 +36,20 @@ class AuditConfig:
             isinstance(self.random_features, bool)
             or not isinstance(self.random_features, int)
             or self.random_features < 2
+            or self.random_features > MAX_RANDOM_FEATURES
         ):
-            raise ValidationError("random_features must be an integer of at least two")
+            raise ValidationError(
+                f"random_features must be an integer between 2 and {MAX_RANDOM_FEATURES}"
+            )
         if (
             isinstance(self.bootstrap_draws, bool)
             or not isinstance(self.bootstrap_draws, int)
             or self.bootstrap_draws < 99
+            or self.bootstrap_draws > MAX_BOOTSTRAP_DRAWS
         ):
-            raise ValidationError("bootstrap_draws must be an integer of at least 99")
+            raise ValidationError(
+                f"bootstrap_draws must be an integer between 99 and {MAX_BOOTSTRAP_DRAWS}"
+            )
         if not np.isfinite(self.alpha) or not 0.0 < self.alpha < 1.0:
             raise ValidationError("audit alpha must lie strictly between zero and one")
         if isinstance(self.seed, bool) or not isinstance(self.seed, int) or self.seed < 0:
@@ -87,6 +98,9 @@ class AuditReport:
 def _kernel_features(features: FloatArray, config: AuditConfig) -> FloatArray:
     if config.kernel == "linear":
         return features
+    rff_elements = (features.shape[0] + features.shape[1]) * config.random_features
+    if rff_elements > _MAX_RFF_ELEMENTS:
+        raise AuditError("the RBF random-feature map exceeds the 10,000,000-element memory budget")
     rng = np.random.default_rng(config.seed)
     projection = rng.normal(
         loc=0.0,
@@ -123,10 +137,12 @@ def clustered_kernel_audit(
     centered = zeta - zeta.mean(axis=0, keepdims=True)
     if float(np.max(np.abs(centered))) <= 64.0 * np.finfo(np.float64).eps:
         raise AuditError("the prompt-level residual-feature covariance is degenerate")
+    if prompt_count > _MAX_MULTIPLIER_ELEMENTS:
+        raise AuditError("the prompt count exceeds the multiplier-bootstrap memory budget")
     rng = np.random.default_rng(settings.seed + 1)
     draws = np.empty(settings.bootstrap_draws, dtype=np.float64)
     row_norm = np.sum(centered * centered, axis=1)
-    batch_size = 256
+    batch_size = min(256, max(1, _MAX_MULTIPLIER_ELEMENTS // prompt_count))
     for start in range(0, settings.bootstrap_draws, batch_size):
         size = min(batch_size, settings.bootstrap_draws - start)
         multipliers = rng.normal(size=(size, prompt_count))

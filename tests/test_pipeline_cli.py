@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import csv
+import hashlib
 import json
 
 import pytest
@@ -21,6 +22,12 @@ def test_pipeline_writes_path_free_immutable_artifacts(workflow_files) -> None:
     serialized = json.dumps(manifest)
     assert str(config_path.parent) not in serialized
     assert all(set(record) == {"bytes", "sha256"} for record in manifest["inputs"].values())
+    for role, record in manifest["inputs"].items():
+        payload = (config_path.parent / f"{role}.csv").read_bytes()
+        assert record == {
+            "bytes": len(payload),
+            "sha256": hashlib.sha256(payload).hexdigest(),
+        }
     assert (output_path / "models" / "repair.json").is_file()
     assert not (output_path / "models" / "probe.json").exists()
     with pytest.raises(ArtifactError):
@@ -72,11 +79,44 @@ def test_configuration_rejects_aliases_unknown_keys_and_missing_reference(tmp_pa
 
     missing = tmp_path / "missing.yaml"
     missing.write_text(
-        "version: 1\noutput_dir: run\ndata:\n  repair: a.csv\n  adoption: b.csv\n  audit: c.csv\n",
+        "version: 1\noutput_dir: run\ndata:\n  repair: a.csv\n"
+        "  adoption: b.csv\n  audit: c.csv\ncolumns:\n  features: [feature]\n",
         encoding="utf-8",
     )
     with pytest.raises(ConfigurationError, match="reference"):
         load_config(missing)
+
+
+@pytest.mark.parametrize(
+    ("columns", "message"),
+    [
+        ("label: null\n  features: [feature]", "columns.label"),
+        ("features: []", "columns.features"),
+        ("probe: null\n  features: [feature]", "columns.probe"),
+        ("label: label\n  features: [label]", "columns.label"),
+    ],
+)
+def test_configuration_rejects_inconsistent_column_roles(
+    tmp_path,
+    columns: str,
+    message: str,
+) -> None:
+    config = tmp_path / "invalid.yaml"
+    config.write_text(
+        "version: 1\n"
+        "output_dir: run\n"
+        "data:\n"
+        "  repair: repair.csv\n"
+        "  adoption: adoption.csv\n"
+        "  audit: audit.csv\n"
+        "columns:\n"
+        f"  {columns}\n"
+        "drift:\n"
+        "  enabled: false\n",
+        encoding="utf-8",
+    )
+    with pytest.raises(ConfigurationError, match=message):
+        load_config(config)
 
 
 def test_cli_expected_error_returns_two(tmp_path, capsys) -> None:

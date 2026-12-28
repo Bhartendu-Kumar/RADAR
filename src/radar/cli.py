@@ -21,7 +21,12 @@ from radar.calibrators import (
 )
 from radar.config import load_config
 from radar.errors import RadarError
-from radar.io import ColumnSpec, append_csv_predictions, load_dataset, read_columns
+from radar.io import (
+    ColumnSpec,
+    append_csv_predictions,
+    load_dataset,
+    read_columns_with_fingerprint,
+)
 from radar.pipeline import RadarPipeline
 
 
@@ -99,7 +104,7 @@ def _fit(args: argparse.Namespace) -> None:
 
 def _apply(args: argparse.Namespace) -> None:
     model = load_calibrator(args.model)
-    raw = read_columns(args.input, (args.score_column,))
+    raw, fingerprint = read_columns_with_fingerprint(args.input, (args.score_column,))
     try:
         scores = np.asarray(raw[args.score_column], dtype=np.float64)
     except (TypeError, ValueError) as exc:
@@ -110,6 +115,7 @@ def _apply(args: argparse.Namespace) -> None:
         args.output,
         predictions,
         column_name=args.output_column,
+        expected_fingerprint=fingerprint,
     )
     print(json.dumps({"output": str(args.output), "rows": len(predictions)}, sort_keys=True))
 
