@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 from dataclasses import asdict, dataclass
 from typing import Literal
 
@@ -406,3 +407,41 @@ def provider_catalog() -> tuple[dict[str, object], ...]:
     """Return stable JSON-serializable provider discovery records."""
 
     return tuple(asdict(item) for item in PROVIDER_CATALOG)
+
+
+_PROTOCOL_DEPENDENCIES: dict[str, tuple[str, tuple[str, ...]]] = {
+    "openai_compatible": ("openai-compatible", ("httpx",)),
+    "azure_openai": ("azure-openai", ("httpx",)),
+    "anthropic": ("anthropic", ("httpx",)),
+    "google": ("google", ("google.auth", "httpx")),
+    "bedrock": ("bedrock", ("boto3",)),
+    "sagemaker": ("sagemaker", ("boto3",)),
+    "azure_ml": ("azure-ml", ("httpx",)),
+    "vertex_endpoint": ("google", ("google.auth", "httpx")),
+    "transformers": ("transformers", ("safetensors", "torch", "transformers")),
+}
+
+
+def _module_available(name: str) -> bool:
+    try:
+        return importlib.util.find_spec(name) is not None
+    except (ImportError, ModuleNotFoundError, ValueError):
+        return False
+
+
+def provider_status_catalog() -> tuple[dict[str, object], ...]:
+    """Return provider records with local optional-dependency readiness."""
+
+    output: list[dict[str, object]] = []
+    for provider in PROVIDER_CATALOG:
+        extra, modules = _PROTOCOL_DEPENDENCIES[provider.protocol]
+        missing = tuple(module for module in modules if not _module_available(module))
+        output.append(
+            {
+                **asdict(provider),
+                "extra": extra,
+                "installed": not missing,
+                "missing_modules": missing,
+            }
+        )
+    return tuple(output)

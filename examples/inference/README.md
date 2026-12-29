@@ -30,8 +30,10 @@ Install the required extra, replace model/project/endpoint placeholders, set
 the documented runtime credential, and collect:
 
 ```bash
-python -m pip install -e '.[providers]'
+python -m pip install \
+  "radar-calibration[providers] @ https://github.com/Bhartendu-Kumar/RADAR/releases/download/v0.4.0/radar_calibration-0.4.0-py3-none-any.whl"
 export ANTHROPIC_API_KEY='...'
+radar doctor examples/inference/anthropic.yaml
 radar collect examples/inference/anthropic.yaml
 ```
 

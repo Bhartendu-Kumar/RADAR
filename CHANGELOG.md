@@ -5,6 +5,28 @@ semantic versioning.
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-29
+
+### Added
+
+- Packaged `radar demo` workflow for a deterministic, credential-free
+  end-to-end first run from an installed wheel.
+- Offline `radar doctor` checks for configuration, input contracts, optional
+  dependencies, credential sources, template placeholders, and output safety.
+- Filtered human-readable provider discovery with local dependency readiness.
+- Synchronous and asynchronous collection facades and `python -m radar`
+  support.
+- Stable machine-readable error codes and optional JSON CLI errors.
+- Public package metadata links for source, documentation, issues, and
+  changelog.
+
+### Changed
+
+- Public documentation now leads with immutable GitHub release installation
+  rather than editable source installation.
+- Atomic private text writing is shared by generated demo configuration and
+  data artifacts.
+
 ## [0.3.0] - 2026-12-29
 
 ### Added

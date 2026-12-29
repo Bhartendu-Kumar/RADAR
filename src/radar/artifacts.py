@@ -16,7 +16,9 @@ def _json_text(value: Any) -> str:
     return json.dumps(value, indent=2, sort_keys=True, allow_nan=False) + "\n"
 
 
-def atomic_write_json(path: Path, value: Any, *, require_new: bool = False) -> None:
+def atomic_write_text(path: Path, text: str, *, require_new: bool = False) -> None:
+    if not isinstance(text, str):
+        raise TypeError("artifact text must be a string")
     destination = path.resolve()
     if require_new and destination.exists():
         raise ArtifactError(f"refusing to overwrite existing artifact: {path}")
@@ -29,7 +31,7 @@ def atomic_write_json(path: Path, value: Any, *, require_new: bool = False) -> N
     temporary = Path(temporary_name)
     try:
         with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-            handle.write(_json_text(value))
+            handle.write(text)
             handle.flush()
             os.fsync(handle.fileno())
         temporary.chmod(0o600)
@@ -46,6 +48,10 @@ def atomic_write_json(path: Path, value: Any, *, require_new: bool = False) -> N
     except Exception:
         temporary.unlink(missing_ok=True)
         raise
+
+
+def atomic_write_json(path: Path, value: Any, *, require_new: bool = False) -> None:
+    atomic_write_text(path, _json_text(value), require_new=require_new)
 
 
 class ArtifactBundle:
@@ -82,6 +88,9 @@ class ArtifactBundle:
 
     def write_json(self, relative: str, value: Any) -> None:
         atomic_write_json(self._path(relative), value, require_new=True)
+
+    def write_text(self, relative: str, text: str) -> None:
+        atomic_write_text(self._path(relative), text, require_new=True)
 
     def __exit__(self, exc_type: object, exc: object, traceback: object) -> None:
         if self._staging is None:

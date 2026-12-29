@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "radar-calibration"
-version = "0.3.0"
+version = "0.4.0"
 description = "Repair, adopt, and diagnose LLM confidence after recalibration"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -34,11 +34,18 @@ classifiers = [
   "Programming Language :: Python :: 3.13",
   "Topic :: Scientific/Engineering :: Artificial Intelligence",
 ]
+
 dependencies = [
   "numpy>=1.26,<2.3",
   "PyYAML>=6,<7",
   "scipy>=1.11,<2",
 ]
+
+[project.urls]
+Changelog = "https://github.com/Bhartendu-Kumar/RADAR/blob/main/CHANGELOG.md"
+Documentation = "https://github.com/Bhartendu-Kumar/RADAR/tree/main/docs"
+Issues = "https://github.com/Bhartendu-Kumar/RADAR/issues"
+Repository = "https://github.com/Bhartendu-Kumar/RADAR"
 
 [project.optional-dependencies]
 openai-compatible = [

@@ -7,19 +7,22 @@ required when scores and features already exist.
 ## Install and discover
 
 ```bash
+WHEEL="https://github.com/Bhartendu-Kumar/RADAR/releases/download/v0.4.0/radar_calibration-0.4.0-py3-none-any.whl"
+
 # All hosted/native HTTP providers, Google ADC, and Bedrock
-python -m pip install 'radar-calibration[providers]'
+python -m pip install "radar-calibration[providers] @ ${WHEEL}"
 
 # Or install only one integration family
-python -m pip install 'radar-calibration[openai-compatible]'
-python -m pip install 'radar-calibration[google]'
-python -m pip install 'radar-calibration[bedrock]'
-python -m pip install 'radar-calibration[sagemaker]'
-python -m pip install 'radar-calibration[azure-ml]'
-python -m pip install 'radar-calibration[transformers]'
+python -m pip install "radar-calibration[openai-compatible] @ ${WHEEL}"
+python -m pip install "radar-calibration[google] @ ${WHEEL}"
+python -m pip install "radar-calibration[bedrock] @ ${WHEEL}"
+python -m pip install "radar-calibration[sagemaker] @ ${WHEEL}"
+python -m pip install "radar-calibration[azure-ml] @ ${WHEEL}"
+python -m pip install "radar-calibration[transformers] @ ${WHEEL}"
 
-# Machine-readable catalogue of built-in types and capabilities
-radar providers
+# Human-readable readiness or stable machine-readable discovery
+radar providers --format table
+radar providers --status
 ```
 
 Provider presets supply the public base URL and conventional credential
@@ -27,6 +30,11 @@ environment name. They never contain a credential. Use
 deployment-specific presets with an explicit `base_url` for managed or
 self-hosted GPU endpoints. Use `type: openai_compatible` for any other
 deployment implementing the same chat-completions contract.
+
+Before spending provider quota, run `radar doctor collect.yaml`. It validates
+the configuration and prompt file, reports missing extras and named credential
+sources, and checks output safety without making a network request. Use
+`--format json` for automation.
 
 ## Capability matrix
 
