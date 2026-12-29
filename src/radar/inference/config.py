@@ -164,6 +164,7 @@ def _openai_backend(
             "logprob_format",
             "send_temperature",
             "extra_headers_env",
+            "allow_insecure_http",
         },
         required={"type", "model"},
     )
@@ -244,6 +245,10 @@ def _openai_backend(
             extra_headers_env=_environment_headers(
                 values.get("extra_headers_env"),
                 "backend.extra_headers_env",
+            ),
+            allow_insecure_http=_boolean(
+                values.get("allow_insecure_http", False),
+                "backend.allow_insecure_http",
             ),
         )
     except ValidationError as exc:

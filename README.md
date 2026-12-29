@@ -27,11 +27,10 @@ OpenAI, Anthropic, Gemini, Vertex AI, and Bedrock APIs; maintained
 OpenAI-compatible hosted and GPU-server presets; or local Hugging Face
 Transformers models without coupling provider code to the RADAR method.
 
-> **Release status:** `0.5.0` adds optional review-policy certification,
-> richer cluster-aware calibration diagnostics, crash-resumable private
-> collection, and cryptographically verifiable/comparable run bundles. The
-> software is suitable for research and evaluation, not a safety
-> certification system.
+> **Release status:** `0.6.0` adds explicit deployment classes and
+> air-gapped/private-cluster support across local models, GPU servers,
+> Kubernetes, managed endpoints, and public APIs. The software is suitable
+> for research and evaluation, not a safety certification system.
 
 ## Install
 
@@ -41,14 +40,14 @@ Install the immutable release wheel directly from GitHub:
 python -m venv .venv
 source .venv/bin/activate
 python -m pip install \
-  "radar-calibration @ https://github.com/Bhartendu-Kumar/RADAR/releases/download/v0.5.0/radar_calibration-0.5.0-py3-none-any.whl"
+  "radar-calibration @ https://github.com/Bhartendu-Kumar/RADAR/releases/download/v0.6.0/radar_calibration-0.6.0-py3-none-any.whl"
 ```
 
 Parquet support is optional:
 
 ```bash
 python -m pip install \
-  "radar-calibration[parquet] @ https://github.com/Bhartendu-Kumar/RADAR/releases/download/v0.5.0/radar_calibration-0.5.0-py3-none-any.whl"
+  "radar-calibration[parquet] @ https://github.com/Bhartendu-Kumar/RADAR/releases/download/v0.6.0/radar_calibration-0.6.0-py3-none-any.whl"
 ```
 
 Inference integrations are separate optional dependencies:
@@ -56,14 +55,15 @@ Inference integrations are separate optional dependencies:
 ```bash
 # All hosted/native API integrations
 python -m pip install \
-  "radar-calibration[providers] @ https://github.com/Bhartendu-Kumar/RADAR/releases/download/v0.5.0/radar_calibration-0.5.0-py3-none-any.whl"
+  "radar-calibration[providers] @ https://github.com/Bhartendu-Kumar/RADAR/releases/download/v0.6.0/radar_calibration-0.6.0-py3-none-any.whl"
 
 # Local Hugging Face causal language models
 python -m pip install \
-  "radar-calibration[transformers] @ https://github.com/Bhartendu-Kumar/RADAR/releases/download/v0.5.0/radar_calibration-0.5.0-py3-none-any.whl"
+  "radar-calibration[transformers] @ https://github.com/Bhartendu-Kumar/RADAR/releases/download/v0.6.0/radar_calibration-0.6.0-py3-none-any.whl"
 
 # Show built-in providers, credential sources, and signal capabilities
 radar providers --format table
+radar providers --deployment self_hosted --format table
 ```
 
 For an editable development checkout, use
@@ -126,9 +126,19 @@ SageMaker, Azure ML online endpoints, and Vertex custom endpoints.
 Presets cover OpenAI, OpenRouter, Together, Fireworks, Groq, DeepSeek,
 Mistral, xAI, Cerebras, SambaNova, NVIDIA NIM, Hugging Face Inference
 Providers and endpoints, Perplexity, Cohere, RunPod, Modal, Baseten,
-CoreWeave, BentoML, Lambda-hosted vLLM, vLLM, SGLang, TGI, Ollama, and LM
-Studio. Arbitrary private deployments work through an explicit
-OpenAI-compatible base URL and environment-backed authentication headers.
+CoreWeave, Databricks, Azure AI Foundry, Cloudflare Workers AI, Snowflake
+Cortex, BentoML, Lambda-hosted vLLM, vLLM, SGLang, TGI, Ollama, LM Studio,
+llama.cpp, LocalAI, TensorRT-LLM, Ray Serve, KServe, and LiteLLM. Arbitrary
+private deployments, including self-hosted NVIDIA NIM and MLX-LM, work through
+an explicit OpenAI-compatible base URL and environment-backed authentication
+headers.
+
+Deployment coverage is protocol-oriented: in-process local models; local,
+containerized, VM, and multi-GPU servers; private Kubernetes services;
+managed cloud endpoints; public APIs; and OpenAI-compatible gateways all feed
+the same collection contract. Air-gapped use works with pre-staged local
+Transformers files or an internal compatible server. Non-local cleartext HTTP
+requires an explicit credential-free opt-in; internal TLS remains preferred.
 
 Token-logprob collection is enabled only where the provider/model supports it.
 Else, RADAR accepts strict-JSON verbalized confidence. Local Transformers adds

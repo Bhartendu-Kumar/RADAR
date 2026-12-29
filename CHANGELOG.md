@@ -5,6 +5,30 @@ semantic versioning.
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-29
+
+### Added
+
+- First-class deployment discovery for hosted APIs, managed endpoints,
+  self-hosted servers, and local models, including explicit air-gapped
+  capability metadata and CLI filtering.
+- OpenAI-compatible presets for Databricks Model Serving, Azure AI Foundry,
+  Cloudflare Workers AI, Snowflake Cortex, llama.cpp, LocalAI,
+  TensorRT-LLM, Ray Serve, KServe, LiteLLM, self-hosted NVIDIA NIM, and
+  MLX-LM.
+- Validation-tested examples for Databricks, Azure AI Foundry, and a private
+  Kubernetes/KServe deployment.
+- Explicit credential-free cleartext HTTP opt-in for physically isolated
+  private clusters.
+
+### Security
+
+- Non-local HTTP remains rejected by default. The explicit private-cluster
+  override rejects API keys, organization identifiers, and all
+  environment-backed headers so credentials cannot cross cleartext transport.
+- `radar doctor` emits a transport warning whenever the cleartext
+  private-cluster override is active.
+
 ## [0.5.0] - 2026-12-29
 
 ### Added

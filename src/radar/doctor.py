@@ -214,6 +214,19 @@ def _collection_checks(config: CollectionConfig) -> tuple[DiagnosticCheck, ...]:
         _placeholder_check(config.backend),
         *_credential_checks(config.backend),
     ]
+    if (
+        isinstance(config.backend, OpenAICompatibleConfig)
+        and config.backend.allow_insecure_http
+        and config.backend.base_url.startswith("http://")
+    ):
+        checks.append(
+            DiagnosticCheck(
+                "transport",
+                "warning",
+                "cleartext non-local HTTP is explicitly enabled; use only on an isolated, "
+                "trusted network and never attach credentials",
+            )
+        )
     model_check = _transformers_model_check(config.backend)
     if model_check is not None:
         checks.append(model_check)

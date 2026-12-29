@@ -118,6 +118,11 @@ def _parser() -> argparse.ArgumentParser:
             "transformers",
         ),
     )
+    providers.add_argument(
+        "--deployment",
+        choices=("hosted_api", "managed_endpoint", "self_hosted", "local_model"),
+        help="filter by deployment class",
+    )
     providers.add_argument("--status", action="store_true", help="include local dependency status")
     providers.add_argument("--format", choices=("json", "table"), default="json")
 
@@ -210,6 +215,7 @@ def _provider_records(args: argparse.Namespace) -> tuple[dict[str, object], ...]
         for record in records
         if (args.provider is None or record["type"] == args.provider)
         and (args.protocol is None or record["protocol"] == args.protocol)
+        and (args.deployment is None or record["deployment"] == args.deployment)
     )
 
 
@@ -217,13 +223,23 @@ def _print_provider_table(records: tuple[dict[str, object], ...]) -> None:
     if not records:
         print("No providers matched.")
         return
-    headers = ("TYPE", "PROTOCOL", "INSTALLED", "LOGPROBS", "NAME")
+    headers = (
+        "TYPE",
+        "DEPLOYMENT",
+        "PROTOCOL",
+        "INSTALLED",
+        "LOGPROBS",
+        "AIR-GAPPED",
+        "NAME",
+    )
     rows = [
         (
             str(record["type"]),
+            str(record["deployment"]),
             str(record["protocol"]),
             "yes" if record["installed"] else "no",
             str(record["token_logprobs"]),
+            "yes" if record["air_gapped"] else "no",
             str(record["display_name"]),
         )
         for record in records
@@ -298,9 +314,9 @@ def main(argv: list[str] | None = None) -> int:
                     json.dumps(
                         {
                             "schema": (
-                                "radar-provider-status-v1"
+                                "radar-provider-status-v2"
                                 if args.status
-                                else "radar-provider-catalog-v1"
+                                else "radar-provider-catalog-v2"
                             ),
                             "providers": records,
                         },

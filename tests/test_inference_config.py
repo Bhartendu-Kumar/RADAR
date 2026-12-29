@@ -92,6 +92,21 @@ def test_collection_config_loads_openai_and_transformers(tmp_path) -> None:
     )
     assert build_feature_extractors(score_only.signals) == ()
 
+    private_cluster = load_collection_config(
+        write_config(
+            tmp_path,
+            "  type: kserve\n"
+            "  model: served-model\n"
+            "  base_url: http://vllm.radar.svc.cluster.local:8000/v1\n"
+            "  api_key_env: null\n"
+            "  allow_insecure_http: true\n"
+            "  request_logprobs: false",
+            "  score: verbalized_confidence\n  token_statistics: false",
+        )
+    )
+    assert isinstance(private_cluster.backend, OpenAICompatibleConfig)
+    assert private_cluster.backend.allow_insecure_http
+
     transformers_path = tmp_path / "transformers.yaml"
     transformers_path.write_text(
         """

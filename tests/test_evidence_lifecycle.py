@@ -267,7 +267,7 @@ def test_run_verifier_rejects_untrusted_structure_and_semantics(workflow_files, 
 
 def _checkpoint_header() -> CheckpointHeader:
     return CheckpointHeader(
-        package_version="0.5.0",
+        package_version="0.6.0",
         config_sha256="a" * 64,
         input_fingerprint=InputFingerprint(sha256="b" * 64, size_bytes=10),
         job_count=2,

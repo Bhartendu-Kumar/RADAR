@@ -30,6 +30,7 @@ def validate_base_url(
     name: str,
     *,
     allow_local_http: bool = True,
+    allow_insecure_http: bool = False,
 ) -> str:
     if not isinstance(value, str) or not value.strip():
         raise ValidationError(f"{name} must be a nonempty URL")
@@ -43,7 +44,8 @@ def validate_base_url(
         or parsed.fragment
     ):
         raise ValidationError(f"{name} must be a plain HTTP(S) origin or path")
-    if parsed.scheme != "https" and (not allow_local_http or parsed.hostname not in LOCAL_HOSTS):
+    local_http = allow_local_http and parsed.hostname in LOCAL_HOSTS
+    if parsed.scheme != "https" and not local_http and not allow_insecure_http:
         raise ValidationError(f"{name} must use HTTPS for non-local endpoints")
     return value.rstrip("/")
 

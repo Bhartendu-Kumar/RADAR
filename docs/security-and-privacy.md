@@ -10,7 +10,8 @@ Controls include:
 - no telemetry or implicit cloud control-plane/subscription discovery;
 - no network access outside the explicit `radar collect` workflow;
 - environment/runtime-only credentials that are never serialized;
-- HTTPS required for every non-local configurable endpoint;
+- HTTPS required for every non-local configurable endpoint unless a
+  credential-free private-cluster override is explicit;
 - remote model code disabled and safetensors required for Transformers loads;
 - strict keys and a size limit for YAML;
 - YAML aliases disabled;
@@ -53,7 +54,13 @@ configuration. Vertex uses a named access-token environment or Google
 Application Default Credentials. Bedrock and SageMaker use the standard boto3
 credential chain. These SDKs are instantiated only for an explicitly selected
 backend. Local HTTP is allowed for development servers; non-local endpoints
-require HTTPS.
+require HTTPS by default. Physically isolated clusters can explicitly set
+`allow_insecure_http: true`, but only when API-key, organization, and custom
+header environments are all absent. This prevents secret transport but does
+not encrypt prompts or responses; internal TLS remains preferred.
+Standard HTTP client environments such as `SSL_CERT_FILE`, `HTTPS_PROXY`, and
+`NO_PROXY` can configure enterprise trust and routing without putting their
+values in YAML or artifacts.
 
 `radar doctor` is offline. It reports whether named credential environment
 variables are set but never reads their values into its report, initializes a

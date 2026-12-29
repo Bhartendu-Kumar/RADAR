@@ -161,6 +161,27 @@ def test_openai_compatible_validation_and_errors(monkeypatch) -> None:
         OpenAICompatibleConfig(model="x", base_url="http://example.com/v1")
     with pytest.raises(ValidationError, match="environment"):
         OpenAICompatibleConfig(model="x", api_key_env="bad-name!")
+    private = OpenAICompatibleConfig(
+        model="x",
+        base_url="http://vllm.internal:8000/v1",
+        api_key_env=None,
+        allow_insecure_http=True,
+    )
+    assert private.allow_insecure_http
+    with pytest.raises(ValidationError, match="cannot carry credentials"):
+        OpenAICompatibleConfig(
+            model="x",
+            base_url="http://vllm.internal:8000/v1",
+            allow_insecure_http=True,
+        )
+    with pytest.raises(ValidationError, match="cannot carry credentials"):
+        OpenAICompatibleConfig(
+            model="x",
+            base_url="http://vllm.internal:8000/v1",
+            api_key_env=None,
+            extra_headers_env=(("X-Cluster-Token", "CLUSTER_TOKEN"),),
+            allow_insecure_http=True,
+        )
 
     monkeypatch.delenv("MISSING_RADAR_KEY", raising=False)
     client = httpx.AsyncClient(transport=httpx.MockTransport(lambda request: None))
@@ -193,6 +214,7 @@ def test_openai_compatible_validation_and_errors(monkeypatch) -> None:
         {"model": "x", "logprob_format": "unknown"},
         {"model": "x", "seed_supported": 1},
         {"model": "x", "send_temperature": 1},
+        {"model": "x", "allow_insecure_http": 1},
         {"model": "x", "extra_headers_env": (("Authorization", "TOKEN"),)},
         {"model": "x", "extra_headers_env": (("Bad Header", "TOKEN"),)},
         {"model": "x", "extra_headers_env": (("X-Test", "bad-name"),)},

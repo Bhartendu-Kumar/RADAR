@@ -7,6 +7,7 @@ import re
 from dataclasses import dataclass
 from math import exp, isfinite
 from typing import Any, Literal
+from urllib.parse import urlparse
 
 from radar.errors import InferenceError, ValidationError
 from radar.inference.backends._http import (
@@ -49,6 +50,7 @@ class OpenAICompatibleConfig:
     seed_supported: bool = True
     send_temperature: bool = True
     extra_headers_env: tuple[tuple[str, str], ...] = ()
+    allow_insecure_http: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.model, str) or not self.model.strip():
@@ -67,7 +69,13 @@ class OpenAICompatibleConfig:
             (self.organization_env, "backend.organization_env"),
         ):
             validate_environment_name(value, name)
-        base_url = validate_base_url(self.base_url, "backend.base_url")
+        if not isinstance(self.allow_insecure_http, bool):
+            raise ValidationError("backend.allow_insecure_http must be Boolean")
+        base_url = validate_base_url(
+            self.base_url,
+            "backend.base_url",
+            allow_insecure_http=self.allow_insecure_http,
+        )
         timeout, retries, backoff = validate_http_controls(
             self.timeout_seconds,
             self.max_retries,
@@ -115,6 +123,19 @@ class OpenAICompatibleConfig:
             validate_environment_name(environment, "backend.extra_headers_env value")
             seen_headers.add(header.lower())
             normalized_headers.append((header, environment))
+        parsed_url = urlparse(base_url)
+        if (
+            parsed_url.scheme == "http"
+            and parsed_url.hostname not in {"localhost", "127.0.0.1", "::1"}
+            and (
+                self.api_key_env is not None
+                or self.organization_env is not None
+                or normalized_headers
+            )
+        ):
+            raise ValidationError(
+                "insecure non-local HTTP cannot carry credentials or environment-backed headers"
+            )
         object.__setattr__(self, "base_url", base_url)
         object.__setattr__(self, "extra_headers_env", tuple(normalized_headers))
         object.__setattr__(self, "timeout_seconds", timeout)
