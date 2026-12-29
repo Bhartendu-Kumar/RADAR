@@ -14,6 +14,8 @@ python -m pip install 'radar-calibration[providers]'
 python -m pip install 'radar-calibration[openai-compatible]'
 python -m pip install 'radar-calibration[google]'
 python -m pip install 'radar-calibration[bedrock]'
+python -m pip install 'radar-calibration[sagemaker]'
+python -m pip install 'radar-calibration[azure-ml]'
 python -m pip install 'radar-calibration[transformers]'
 
 # Machine-readable catalogue of built-in types and capabilities
@@ -22,9 +24,9 @@ radar providers
 
 Provider presets supply the public base URL and conventional credential
 environment name. They never contain a credential. Use
-`type: openai_compatible` with an explicit `base_url` for RunPod, Modal,
-Baseten, a private gateway, or any other deployment implementing the
-chat-completions protocol.
+deployment-specific presets with an explicit `base_url` for managed or
+self-hosted GPU endpoints. Use `type: openai_compatible` for any other
+deployment implementing the same chat-completions contract.
 
 ## Capability matrix
 
@@ -40,6 +42,9 @@ maintained view, while the provider's documentation remains authoritative.
 | `gemini` | Gemini Developer API | `GEMINI_API_KEY` | Model | No |
 | `vertex_ai` | Vertex AI `generateContent` | access-token env or Google ADC | Model | No |
 | `bedrock` | Amazon Bedrock Converse | boto3/AWS credential chain | No | No |
+| `sagemaker` | SageMaker real-time endpoint with OpenAI-shaped container | boto3/AWS credential chain | Model | No |
+| `azure_ml` | Azure ML scoring URI with OpenAI-shaped container | key/token env | Model | No |
+| `vertex_endpoint` | Vertex custom endpoint `rawPredict`/`invoke` | access-token env or Google ADC | Model | No |
 | `transformers` | Local Hugging Face model | local files by default | Yes | Yes |
 | `openai` | OpenAI-compatible preset | `OPENAI_API_KEY` | Model | No |
 | `openrouter` | OpenAI-compatible preset | `OPENROUTER_API_KEY` | Model | No |
@@ -53,6 +58,15 @@ maintained view, while the provider's documentation remains authoritative.
 | `sambanova` | OpenAI-compatible preset | `SAMBANOVA_API_KEY` | Yes | No |
 | `nvidia_nim` | OpenAI-compatible preset | `NVIDIA_API_KEY` | Model | No |
 | `huggingface` | Inference Providers router | `HF_TOKEN` | Model | No |
+| `huggingface_endpoint` | Dedicated Inference Endpoint | `HF_TOKEN` | Model | No |
+| `runpod` | RunPod Serverless vLLM | `RUNPOD_API_KEY` | Yes | No |
+| `modal` | Modal vLLM deployment | proxy token or environment-backed headers | Model | No |
+| `baseten` | Baseten shared Model API | `BASETEN_API_KEY` | Model | No |
+| `baseten_deployment` | Baseten dedicated model | `BASETEN_API_KEY` | Model | No |
+| `coreweave` | CoreWeave Serverless Inference | `COREWEAVE_API_KEY` | Yes | No |
+| `coreweave_deployment` | CoreWeave dedicated gateway | `COREWEAVE_API_KEY` | Model | No |
+| `bentoml` | User-deployed BentoML/vLLM service | deployment-specific | Model | No |
+| `lambda_vllm` | Secured vLLM on a Lambda GPU VM | deployment-specific | Yes | No |
 | `perplexity` | OpenAI-compatible preset | `PERPLEXITY_API_KEY` | No | No |
 | `cohere` | Cohere compatibility API | `COHERE_API_KEY` | No | No |
 | `vllm` | Local OpenAI-compatible server | none by default | Yes | No |
@@ -85,6 +99,16 @@ Complete, validation-tested configurations are under
 | Gemini | `gemini.yaml` | set model and `GEMINI_API_KEY` |
 | Vertex AI | `vertex-ai.yaml` | set project/model and configure ADC, or set `GOOGLE_OAUTH_ACCESS_TOKEN` |
 | Bedrock | `bedrock.yaml` | set model/region and configure the normal AWS credential chain |
+| SageMaker | `sagemaker.yaml` | set endpoint/model and configure the AWS credential chain |
+| Azure ML | `azure-ml.yaml` | set scoring URI/model and `AZUREML_ENDPOINT_CREDENTIAL` |
+| Vertex custom endpoint | `vertex-endpoint.yaml` | set project/endpoint/model and configure ADC |
+| RunPod Serverless | `runpod.yaml` | set endpoint/model and `RUNPOD_API_KEY` |
+| Modal | `modal.yaml` | set deployment URL and Modal proxy-token environments |
+| Baseten | `baseten.yaml` | set model and `BASETEN_API_KEY` |
+| HF Inference Endpoint | `huggingface-endpoint.yaml` | set endpoint/model and `HF_TOKEN` |
+| CoreWeave | `coreweave.yaml` | set model and `COREWEAVE_API_KEY` |
+| BentoML | `bentoml.yaml` | set deployment URL/model and its bearer-key environment |
+| Lambda GPU VM | `lambda-vllm.yaml` | expose vLLM through authenticated HTTPS |
 | OpenRouter | `openrouter.yaml` | set model and `OPENROUTER_API_KEY` |
 | vLLM | `vllm.yaml` | serve the model at `http://localhost:8000/v1` |
 
@@ -107,6 +131,47 @@ endpoint for the selected location or environment.
 Bedrock uses `boto3.Session`, so profiles, environment variables, workload
 roles, and instance/container roles work through the standard AWS chain. RADAR
 does not parse or serialize AWS credentials.
+
+SageMaker uses the same credential chain and calls `InvokeEndpoint`; it does
+not pretend that SageMaker is an ordinary OpenAI URL. The deployed LMI/vLLM
+container must accept and return the OpenAI chat schema. `target_model` and
+`inference_component` select multi-model or inference-component deployments.
+
+Azure ML calls the exact generated scoring URI rather than appending an
+OpenAI path. Endpoint keys, AML tokens, and Entra tokens are all supplied
+through `credential_env` and sent using Azure ML's bearer contract. Set
+`deployment` when traffic must target one named deployment.
+
+Vertex custom endpoints use native OAuth/ADC. `mode: raw_predict` derives the
+standard endpoint URL from project, location, and endpoint ID. The pre-GA
+arbitrary-route path is available only with `mode: invoke` and an explicit
+dedicated `endpoint_url` ending in the deployment's `/invoke/v1` prefix.
+
+GPU platforms with deployment-specific hostnames intentionally require
+`base_url`; RADAR cannot infer a private deployment URL from an API key.
+RunPod's base is
+`https://api.runpod.ai/v2/<endpoint-id>/openai/v1`. Modal, dedicated Baseten,
+HF Inference Endpoints, CoreWeave gateways, BentoML, and VM-hosted vLLM use the
+HTTPS URL returned by their deployment tooling.
+
+For gateways requiring headers other than bearer authorization, map header
+names to environment variables. Literal header values remain invalid:
+
+```yaml
+backend:
+  type: modal
+  model: my-model
+  base_url: https://my-deployment.modal.direct/v1
+  api_key_env: null
+  extra_headers_env:
+    Modal-Key: MODAL_TOKEN_ID
+    Modal-Secret: MODAL_TOKEN_SECRET
+```
+
+RADAR rejects reserved transport/auth headers in `extra_headers_env`; use
+`api_key_env` for bearer authorization. Standard Vertex endpoints, Azure ML,
+and SageMaker use their native adapters because their signing, URLs, or
+payload transport are not portable OpenAI HTTP.
 
 ## Confidence signals
 

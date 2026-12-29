@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import asyncio
 from dataclasses import dataclass
 from typing import Any
 
 from radar.errors import InferenceError, ValidationError
+from radar.inference.backends._async import ThreadedCallManager
 from radar.inference.types import GenerationConfig, InferenceOutput, InferenceRequest
 
 
@@ -72,9 +72,7 @@ class BedrockBackend:
             sdk_errors = (BotoCoreError, ClientError)
         self._client = client
         self._sdk_errors = sdk_errors
-        self._state_lock = asyncio.Lock()
-        self._workers: set[asyncio.Task[InferenceOutput]] = set()
-        self._closed = False
+        self._calls = ThreadedCallManager("Bedrock")
 
     @property
     def name(self) -> str:
@@ -112,38 +110,15 @@ class BedrockBackend:
         request: InferenceRequest,
         config: GenerationConfig,
     ) -> InferenceOutput:
-        async with self._state_lock:
-            if self._closed:
-                raise InferenceError("Bedrock backend is closed")
-            worker = asyncio.create_task(asyncio.to_thread(self._generate_sync, request, config))
-            self._workers.add(worker)
-        try:
-            return await asyncio.shield(worker)
-        except asyncio.CancelledError as cancelled:
-            try:
-                await asyncio.shield(worker)
-            except Exception as exc:
-                raise cancelled from exc
-            raise
-        finally:
-            async with self._state_lock:
-                self._workers.discard(worker)
+        return await self._calls.run(self._generate_sync, request, config)
 
     async def close(self) -> None:
-        async with self._state_lock:
-            self._closed = True
-            worker_errors: list[BaseException] = []
-            if self._workers:
-                results = await asyncio.gather(
-                    *(asyncio.shield(worker) for worker in self._workers),
-                    return_exceptions=True,
-                )
-                worker_errors = [result for result in results if isinstance(result, BaseException)]
+        try:
+            await self._calls.close()
+        finally:
             if self._owns_client:
                 close = getattr(self._client, "close", None)
                 if callable(close):
+                    import asyncio
+
                     await asyncio.to_thread(close)
-            if worker_errors:
-                raise InferenceError(
-                    "Bedrock worker failed during backend close"
-                ) from worker_errors[0]

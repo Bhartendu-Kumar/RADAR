@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-import asyncio
 import os
-import threading
 from dataclasses import dataclass
 from math import exp, isfinite
 from typing import Any, Literal
 from urllib.parse import quote
 
 from radar.errors import InferenceError, ValidationError
+from radar.inference.backends._google_auth import GoogleAuth
 from radar.inference.backends._http import (
     import_httpx,
     request_json,
@@ -181,32 +180,18 @@ class GoogleBackend:
         credentials: Any | None = None,
     ) -> None:
         self.config = config
-        self._credential_lock = threading.Lock()
-        self._credentials = credentials
         self._project = config.project
-        if (
-            config.provider == "vertex_ai"
-            and not os.environ.get(config.access_token_env)
-            and credentials is None
-        ):
-            try:
-                import google.auth
-                from google.auth.exceptions import GoogleAuthError
-            except ImportError as exc:
-                raise InferenceError(
-                    "Vertex AI requires 'radar-calibration[google]' or "
-                    "'radar-calibration[providers]'"
-                ) from exc
-            try:
-                self._credentials, discovered_project = google.auth.default(
-                    scopes=["https://www.googleapis.com/auth/cloud-platform"]
-                )
-            except GoogleAuthError as exc:
-                raise InferenceError("Vertex AI credential discovery failed") from exc
-            if self._project is None:
-                self._project = discovered_project
-        if config.provider == "vertex_ai" and not self._project:
-            raise ValidationError("Vertex AI requires backend.project or an ADC project")
+        self._auth = (
+            GoogleAuth(
+                access_token_env=config.access_token_env,
+                project=config.project,
+                credentials=credentials,
+            )
+            if config.provider == "vertex_ai"
+            else None
+        )
+        if self._auth is not None:
+            self._project = self._auth.project
         httpx = import_httpx()
         self._httpx = httpx
         self._owns_client = client is None
@@ -219,26 +204,9 @@ class GoogleBackend:
         return self.config.provider
 
     def _adc_token(self) -> str:
-        if self._credentials is None:
+        if self._auth is None:
             raise InferenceError("Vertex AI credentials are unavailable")
-        with self._credential_lock:
-            if not self._credentials.valid or not self._credentials.token:
-                try:
-                    from google.auth.exceptions import GoogleAuthError
-                    from google.auth.transport.requests import Request
-                except ImportError as exc:
-                    raise InferenceError(
-                        "Vertex AI requires 'radar-calibration[google]' or "
-                        "'radar-calibration[providers]'"
-                    ) from exc
-                try:
-                    self._credentials.refresh(Request())
-                except GoogleAuthError as exc:
-                    raise InferenceError("Vertex AI credential refresh failed") from exc
-            token = self._credentials.token
-        if not isinstance(token, str) or not token:
-            raise InferenceError("Vertex AI credentials did not produce an access token")
-        return token
+        return self._auth.adc_token()
 
     async def _request_target(self) -> tuple[str, dict[str, str]]:
         model = quote(self.config.model, safe="")
@@ -252,9 +220,9 @@ class GoogleBackend:
                 f"{self.config.base_url}/models/{model}:generateContent",
                 {"Content-Type": "application/json", "x-goog-api-key": api_key},
             )
-        token = os.environ.get(self.config.access_token_env)
-        if not token:
-            token = await asyncio.to_thread(self._adc_token)
+        if self._auth is None:
+            raise InferenceError("Vertex AI credentials are unavailable")
+        token = await self._auth.token()
         project = quote(str(self._project), safe="")
         location = quote(self.config.location, safe="")
         endpoint = self.config.vertex_endpoint

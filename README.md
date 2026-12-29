@@ -24,10 +24,10 @@ OpenAI, Anthropic, Gemini, Vertex AI, and Bedrock APIs; maintained
 OpenAI-compatible hosted and GPU-server presets; or local Hugging Face
 Transformers models without coupling provider code to the RADAR method.
 
-> **Release status:** `0.2.0` adds the provider-neutral collection API and
-> maintained native, hosted, GPU-server, and local-model integrations. The
-> software is suitable for research and evaluation, not a safety
-> certification system.
+> **Release status:** `0.3.0` adds bring-your-own-credential configuration for
+> managed APIs, cloud GPU deployments, signed native endpoints, self-hosted
+> servers, and local models. The software is suitable for research and
+> evaluation, not a safety certification system.
 
 ## Install
 
@@ -68,12 +68,14 @@ export OPENAI_API_KEY='...'
 radar collect examples/inference/openai-compatible.yaml
 ```
 
-Native adapters cover Azure OpenAI, Anthropic, Gemini, Vertex AI, and Bedrock.
+Native adapters cover Azure OpenAI, Anthropic, Gemini, Vertex AI, Bedrock,
+SageMaker, Azure ML online endpoints, and Vertex custom endpoints.
 Presets cover OpenAI, OpenRouter, Together, Fireworks, Groq, DeepSeek,
 Mistral, xAI, Cerebras, SambaNova, NVIDIA NIM, Hugging Face Inference
-Providers, Perplexity, Cohere, vLLM, SGLang, TGI, Ollama, and LM Studio.
-Arbitrary RunPod, Modal, Baseten, or private deployments work through an
-explicit OpenAI-compatible base URL.
+Providers and endpoints, Perplexity, Cohere, RunPod, Modal, Baseten,
+CoreWeave, BentoML, Lambda-hosted vLLM, vLLM, SGLang, TGI, Ollama, and LM
+Studio. Arbitrary private deployments work through an explicit
+OpenAI-compatible base URL and environment-backed authentication headers.
 
 Token-logprob collection is enabled only where the provider/model supports it.
 Else, RADAR accepts strict-JSON verbalized confidence. Local Transformers adds

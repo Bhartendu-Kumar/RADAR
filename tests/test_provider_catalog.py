@@ -30,6 +30,16 @@ def test_provider_catalog_covers_native_and_gpu_protocols(capsys) -> None:
         "tgi",
         "ollama",
         "lm_studio",
+        "runpod",
+        "modal",
+        "baseten",
+        "huggingface_endpoint",
+        "coreweave",
+        "bentoml",
+        "lambda_vllm",
+        "sagemaker",
+        "azure_ml",
+        "vertex_endpoint",
     } <= types
     assert OPENAI_COMPATIBLE_PRESETS["vllm"].self_hosted
     assert OPENAI_COMPATIBLE_PRESETS["together"].default_base_url == "https://api.together.ai/v1"
