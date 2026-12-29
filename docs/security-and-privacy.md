@@ -18,7 +18,9 @@ Controls include:
 - finite, bounded probability validation;
 - immutable defensive copies of validated in-memory arrays;
 - bounded audit allocations and exact input-byte provenance;
+- private collection checkpoints bound to exact configuration and prompt bytes;
 - immutable output directories and atomic publication;
+- run-bundle SHA-256 integrity manifests and bounded verification;
 - relative artifact names without traversal;
 - owner-only output modes on POSIX;
 - no raw data, prompt IDs, file paths, environment values, or hardware details
@@ -33,8 +35,10 @@ control. Review aggregate reports for small-group disclosure before sharing
 them; RADAR does not implement differential privacy.
 
 The `apply` and `collect` commands write row-level data and therefore produce
-sensitive outputs. Collection CSVs may contain model responses when
-`include_response_text` is enabled. Outputs are mode `0600` on POSIX and are
+sensitive outputs. Collection checkpoints contain the same row-level material
+completed so far. Collection CSVs contain model responses only when
+`include_response_text: true` is explicit; response retention defaults to
+disabled. CSVs, manifests, and checkpoints are mode `0600` on POSIX and are
 never part of the end-to-end aggregate run bundle. Do not open untrusted model
 responses in spreadsheet software without applying the spreadsheet's
 recommended CSV-injection controls.
@@ -70,6 +74,11 @@ the SHA-256 and byte size of those exact bytes for each role, plus the
 configuration hash and package version. It intentionally omits filenames and
 resolved paths. Keep a separate access-controlled data inventory if hashes
 need to be mapped back to source assets.
+
+`radar verify` treats a run directory as untrusted input. It rejects symlinks,
+unknown files, non-private POSIX modes, oversized or non-finite JSON, duplicate
+keys, unsupported schemas, invalid serialized models, and any digest or size
+mismatch before reports are compared.
 
 ## Dependencies
 

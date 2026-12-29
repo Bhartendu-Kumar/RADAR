@@ -30,6 +30,7 @@ def drift_report(
     target_hist = _weighted_histogram(target.scores, target.weights, bins)
     psi = float(np.sum((target_hist - source_hist) * np.log(target_hist / source_hist)))
     output: dict[str, Any] = {
+        "schema": "radar-drift-report-v1",
         "score_mean_reference": float(np.sum(reference.weights * reference.scores)),
         "score_mean_target": float(np.sum(target.weights * target.scores)),
         "score_wasserstein": float(

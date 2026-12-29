@@ -281,6 +281,7 @@ def test_prompt_jsonl_and_observation_csv_are_strict_and_private(tmp_path) -> No
             generation=GenerationConfig(),
             score_extractor=TokenProbabilityScore(),
             feature_extractors=(TokenStatisticsFeatures(),),
+            settings=CollectionSettings(include_response_text=True),
         )
     )
     output = tmp_path / "observations.csv"
@@ -308,6 +309,8 @@ def test_prompt_jsonl_and_observation_csv_are_strict_and_private(tmp_path) -> No
         "[]\n",
         '{"prompt_id":"p"}\n',
         '{"prompt_id":"p","prompt":"x","system_prompt":1}\n',
+        '{"prompt_id":"p","prompt":"x","prompt":"y"}\n',
+        '{"prompt_id":"p","prompt":"x","extra":NaN}\n',
     ],
 )
 def test_prompt_jsonl_rejects_invalid_inputs(tmp_path, content: str) -> None:

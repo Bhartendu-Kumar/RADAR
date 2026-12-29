@@ -30,6 +30,7 @@ class DemoSizes:
     reference: int = 400
     repair: int = 800
     adoption: int = 600
+    policy: int = 600
     audit: int = 600
     bootstrap_draws: int = 1999
 
@@ -39,6 +40,7 @@ class DemoSizes:
             (self.reference, "reference"),
             (self.repair, "repair"),
             (self.adoption, "adoption"),
+            (self.policy, "policy"),
             (self.audit, "audit"),
         ):
             if isinstance(value, bool) or not isinstance(value, int) or value < 2:
@@ -59,6 +61,7 @@ class DemoSizes:
             reference=80,
             repair=120,
             adoption=120,
+            policy=120,
             audit=120,
             bootstrap_draws=199,
         )
@@ -123,6 +126,7 @@ data:
   reference: data/reference.csv
   repair: data/repair.csv
   adoption: data/adoption.csv
+  policy: data/policy.csv
   audit: data/audit.csv
 
 columns:
@@ -145,6 +149,12 @@ adoption:
   alpha: 0.05
   stakes: [0.05, 0.10, 0.25, 0.50, 0.90]
 
+policy:
+  thresholds: [0.50, 0.60, 0.70, 0.80, 0.90]
+  review_cost: 0.10
+  loss_limit: 0.25
+  alpha: 0.05
+
 audit:
   kernel: rbf_rff
   rbf_gamma: 1.0
@@ -155,6 +165,10 @@ audit:
 
 metrics:
   bins: 10
+  bin_strategy: quantile
+  bootstrap_draws: {sizes.bootstrap_draws}
+  bootstrap_seed: 2027
+  confidence_level: 0.95
   review_costs: [0.05, 0.10, 0.20]
 
 drift:
@@ -188,6 +202,7 @@ def create_demo_project(
             ("reference", options.reference, False, False),
             ("repair", options.repair, True, False),
             ("adoption", options.adoption, True, True),
+            ("policy", options.policy, True, True),
             ("audit", options.audit, True, True),
         )
         for role, prompts, target_shift, include_labels in roles:

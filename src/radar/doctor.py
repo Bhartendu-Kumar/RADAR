@@ -23,6 +23,7 @@ from radar.inference.backends import (
     TransformersConfig,
     VertexEndpointConfig,
 )
+from radar.inference.checkpoint import checkpoint_path
 from radar.inference.config import BackendConfig, CollectionConfig, load_collection_config
 from radar.inference.io import read_prompt_jsonl
 from radar.io import load_dataset
@@ -228,17 +229,28 @@ def _collection_checks(config: CollectionConfig) -> tuple[DiagnosticCheck, ...]:
                 f"prompt input is valid ({len(prompts)} prompts)",
             )
         )
+    manifest_path = config.output_path.with_name(f"{config.output_path.name}.manifest.json")
+    output_exists = config.output_path.exists() or manifest_path.exists()
     checks.append(
         DiagnosticCheck(
             "output",
-            "error" if config.output_path.exists() else "pass",
+            "error" if output_exists else "pass",
             (
-                "collection output already exists and will not be overwritten"
-                if config.output_path.exists()
-                else "collection output path is available"
+                "collection output or manifest already exists and will not be overwritten"
+                if output_exists
+                else "collection output and manifest paths are available"
             ),
         )
     )
+    existing_checkpoint = checkpoint_path(config.output_path)
+    if existing_checkpoint.exists():
+        checks.append(
+            DiagnosticCheck(
+                "checkpoint",
+                "warning",
+                "a private collection checkpoint is available; use radar collect --resume",
+            )
+        )
     return tuple(checks)
 
 
@@ -264,6 +276,12 @@ def _load_pipeline_roles(config: PipelineConfig) -> dict[str, RadarDataset]:
         columns,
         include_labels=True,
     )
+    if config.data.policy is not None:
+        output["policy"] = load_dataset(
+            config.data.policy,
+            columns,
+            include_labels=True,
+        )
     output["audit"] = load_dataset(
         config.data.audit,
         columns,
@@ -283,6 +301,7 @@ def _load_pipeline_roles(config: PipelineConfig) -> dict[str, RadarDataset]:
         ),
         repair=output["repair"].prompt_ids,
         adoption=output["adoption"].prompt_ids,
+        policy=(None if output.get("policy") is None else output["policy"].prompt_ids),
         audit=output["audit"].prompt_ids,
     )
     return output

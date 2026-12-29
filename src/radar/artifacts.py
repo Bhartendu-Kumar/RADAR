@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import shutil
@@ -10,6 +11,8 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 
 from radar.errors import ArtifactError
+
+_INTEGRITY_FILE = "integrity.json"
 
 
 def _json_text(value: Any) -> str:
@@ -60,6 +63,7 @@ class ArtifactBundle:
     def __init__(self, output_dir: str | Path) -> None:
         self.output_dir = Path(output_dir).resolve()
         self._staging: Path | None = None
+        self._sealed = False
 
     def __enter__(self) -> ArtifactBundle:
         if self.output_dir.exists():
@@ -73,11 +77,14 @@ class ArtifactBundle:
         ).resolve()
         staging.chmod(0o700)
         self._staging = staging
+        self._sealed = False
         return self
 
     def _path(self, relative: str) -> Path:
         if self._staging is None:
             raise ArtifactError("artifact bundle is not open")
+        if self._sealed:
+            raise ArtifactError("artifact bundle is sealed")
         normalized = PurePosixPath(relative)
         if normalized.is_absolute() or ".." in normalized.parts or not normalized.parts:
             raise ArtifactError("artifact paths must be relative and cannot contain '..'")
@@ -91,6 +98,45 @@ class ArtifactBundle:
 
     def write_text(self, relative: str, text: str) -> None:
         atomic_write_text(self._path(relative), text, require_new=True)
+
+    def write_integrity_manifest(self) -> None:
+        """Hash every staged artifact and seal the immutable bundle."""
+
+        if self._staging is None:
+            raise ArtifactError("artifact bundle is not open")
+        if self._sealed:
+            raise ArtifactError("artifact bundle is already sealed")
+        records: list[dict[str, str | int]] = []
+        for path in sorted(self._staging.rglob("*")):
+            if path.is_symlink():
+                raise ArtifactError("artifact bundles cannot contain symbolic links")
+            if path.is_dir():
+                continue
+            if not path.is_file():
+                raise ArtifactError("artifact bundles can contain only regular files")
+            relative = path.relative_to(self._staging).as_posix()
+            digest = hashlib.sha256()
+            size = 0
+            with path.open("rb") as handle:
+                for block in iter(lambda: handle.read(1024 * 1024), b""):
+                    digest.update(block)
+                    size += len(block)
+            records.append(
+                {
+                    "path": relative,
+                    "sha256": digest.hexdigest(),
+                    "bytes": size,
+                }
+            )
+        self.write_json(
+            _INTEGRITY_FILE,
+            {
+                "schema": "radar-artifact-integrity-v1",
+                "algorithm": "sha256",
+                "files": records,
+            },
+        )
+        self._sealed = True
 
     def __exit__(self, exc_type: object, exc: object, traceback: object) -> None:
         if self._staging is None:

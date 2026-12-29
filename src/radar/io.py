@@ -88,6 +88,14 @@ def _snapshot_file(path: Path) -> tuple[IO[bytes], InputFingerprint]:
         raise
 
 
+def fingerprint_file(path: str | Path) -> InputFingerprint:
+    """Hash the exact bytes of one regular file without retaining its contents."""
+
+    snapshot, fingerprint = _snapshot_file(Path(path))
+    snapshot.close()
+    return fingerprint
+
+
 def _read_csv(
     handle: IO[bytes],
     source: Path,

@@ -60,6 +60,7 @@ class AdoptionReport:
 
     def to_dict(self) -> dict[str, Any]:
         return {
+            "schema": "radar-adoption-report-v1",
             "selected": self.selected,
             "baseline": self.baseline,
             "adopted": self.adopted,

@@ -5,6 +5,40 @@ semantic versioning.
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-29
+
+### Added
+
+- Optional prompt-disjoint review-policy role with simultaneous finite-sample
+  certification of a fixed threshold family against a declared policy-loss
+  limit.
+- Uniform, weighted-quantile, and deterministic cube-root reliability bins;
+  MCE, signed calibration bias, bin-stability metadata, and optional
+  prompt-cluster bootstrap intervals.
+- Private append-safe collection checkpoints with exact package,
+  configuration, prompt-input, sample-count, and response-policy binding.
+- Sanitized collection manifests with input/output digests, generation
+  settings, signal choices, and resume counts.
+- SHA-256 integrity manifests for aggregate runs plus bounded `radar verify`
+  and descriptive `radar compare` workflows.
+
+### Changed
+
+- Collection response retention now defaults to disabled and every public
+  inference example opts out explicitly.
+- Interrupted collection can resume only exact-matching unfinished jobs with
+  `radar collect CONFIG --resume`.
+- The packaged demo now exercises review-policy certification, richer
+  calibration diagnostics, and integrity-sealed run bundles.
+
+### Security
+
+- Run verification rejects symlinks, unknown artifacts, non-private POSIX
+  modes, oversized or non-finite JSON, duplicate keys, invalid serialized
+  models, and content-digest mismatches.
+- Collection checkpoints and manifests are owner-only on POSIX and never
+  persist credentials.
+
 ## [0.4.0] - 2026-12-29
 
 ### Added

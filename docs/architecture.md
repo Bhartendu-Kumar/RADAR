@@ -12,7 +12,8 @@ contract.
 2. **Models** (`calibrators/`, `probes.py`) expose small fit/predict/serialize
    interfaces. Serialization is JSON and contains numeric parameters only.
 3. **Statistical procedures** (`metrics.py`, `adoption.py`, `audit.py`,
-   `drift.py`) are pure numerical operations over validated arrays.
+   `policy.py`, `drift.py`) are pure numerical operations over validated
+   arrays.
 4. **Optional collection** (`inference/`) binds explicit backends to scalar
    score and fixed-feature extractors, then writes the standard tabular
    contract.
@@ -23,6 +24,9 @@ contract.
 7. **Product diagnostics** (`doctor.py`, `demo.py`) provide an offline
    readiness check and an installed-wheel first run without adding telemetry
    or implicit network behavior.
+8. **Run lifecycle** (`artifacts.py`, `runs.py`) seals aggregate bundles with
+   content digests, verifies bounded JSON and serialized models, and compares
+   only verified runs.
 
 ## Extension points
 
@@ -46,9 +50,16 @@ installs, or enables third-party plugins. `radar doctor` validates local
 configuration, data, dependencies, and named credential availability without
 contacting an endpoint.
 
+Collection recovery uses a private append-only JSONL checkpoint. Its header
+binds the package version, configuration hash, exact prompt-file hash, sample
+count, and response-retention policy. Resumption reuses only validated
+completed job indices. The final CSV and sanitized provenance manifest remain
+no-overwrite artifacts.
+
 ## Artifact boundary
 
 A run directory is immutable: RADAR refuses to overwrite it. It contains model
 parameters, aggregate reports, a configuration hash, and input hashes. It does
 not contain raw records, prompt IDs, absolute input paths, environment dumps, or
-hardware inventory.
+hardware inventory. `integrity.json` hashes every other artifact and is written
+only after the bundle is complete.

@@ -55,6 +55,32 @@ BackendConfig = (
 _ENVIRONMENT_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 
+def backend_identity(config: BackendConfig) -> tuple[str, str]:
+    """Return stable backend and provider identifiers without initializing a client."""
+
+    if isinstance(config, OpenAICompatibleConfig):
+        return "openai_compatible", config.provider
+    if isinstance(config, GoogleConfig):
+        return config.provider, config.provider
+    if isinstance(config, AzureOpenAIConfig):
+        name = "azure_openai"
+    elif isinstance(config, AnthropicConfig):
+        name = "anthropic"
+    elif isinstance(config, BedrockConfig):
+        name = "bedrock"
+    elif isinstance(config, SageMakerConfig):
+        name = "sagemaker"
+    elif isinstance(config, AzureMLConfig):
+        name = "azure_ml"
+    elif isinstance(config, VertexEndpointConfig):
+        name = "vertex_endpoint"
+    elif isinstance(config, TransformersConfig):
+        name = "transformers"
+    else:
+        raise ConfigurationError("unsupported collection backend configuration")
+    return name, name
+
+
 @dataclass(frozen=True, slots=True)
 class SignalConfig:
     score: Literal["token_probability", "verbalized_confidence"]
@@ -919,7 +945,12 @@ def load_collection_config(path: str | Path) -> CollectionConfig:
     collection_raw = mapping(
         root.get("collection"),
         "collection",
-        allowed={"samples_per_prompt", "max_concurrency", "include_response_text"},
+        allowed={
+            "samples_per_prompt",
+            "max_concurrency",
+            "include_response_text",
+            "checkpoint_interval",
+        },
     )
     try:
         collection = CollectionSettings(
@@ -936,8 +967,14 @@ def load_collection_config(path: str | Path) -> CollectionConfig:
                 maximum=1024,
             ),
             include_response_text=_boolean(
-                collection_raw.get("include_response_text", True),
+                collection_raw.get("include_response_text", False),
                 "collection.include_response_text",
+            ),
+            checkpoint_interval=integer(
+                collection_raw.get("checkpoint_interval", 16),
+                "collection.checkpoint_interval",
+                minimum=1,
+                maximum=1024,
             ),
         )
     except ValidationError as exc:

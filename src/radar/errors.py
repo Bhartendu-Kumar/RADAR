@@ -44,6 +44,12 @@ class AuditError(RadarError):
     code = "audit_error"
 
 
+class PolicyError(RadarError):
+    """A review policy cannot receive its declared finite-sample certificate."""
+
+    code = "policy_error"
+
+
 class ArtifactError(RadarError):
     """Artifacts cannot be written without risking an existing run."""
 

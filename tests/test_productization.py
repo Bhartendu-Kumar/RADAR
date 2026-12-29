@@ -23,6 +23,7 @@ from radar import (
 from radar.artifacts import atomic_write_text
 from radar.cli import main
 from radar.errors import InferenceError
+from radar.inference.config import backend_identity, load_collection_config
 from radar.inference.providers import provider_status_catalog
 from radar.inference.workflow import CollectionResult
 
@@ -140,6 +141,9 @@ def test_doctor_covers_all_public_collection_examples(monkeypatch) -> None:
             check.name == "configuration" and check.status == "pass" for check in report.checks
         ), config.name
         assert not any("super-secret-value-9283" in check.message for check in report.checks)
+        backend_name, provider = backend_identity(load_collection_config(config).backend)
+        assert backend_name
+        assert provider
 
 
 def test_doctor_reports_invalid_configuration(tmp_path) -> None:
@@ -204,8 +208,10 @@ def test_collect_sync_facade_rejects_async_context() -> None:
 def test_collect_sync_facade_executes_async_entrypoint(monkeypatch, tmp_path) -> None:
     expected = CollectionResult(tmp_path / "output.csv", {"schema": "test"})
 
-    async def fake_collect(config):
+    async def fake_collect(config, *, resume=False, keep_checkpoint=False):
         assert config == "collect.yaml"
+        assert not resume
+        assert not keep_checkpoint
         return expected
 
     monkeypatch.setattr(workflow, "collect_async", fake_collect)

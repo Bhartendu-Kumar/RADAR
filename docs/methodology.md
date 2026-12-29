@@ -39,6 +39,40 @@ threshold or downstream utility. The reported first-certification count follows
 the first occurrence of each prompt in the adoption table; that order must be
 fixed independently of outcomes for sequential interpretation.
 
+## Certify a review policy
+
+Policy certification is optional and uses a fresh labeled `policy` role after
+the selected calibrator is frozen. For each predeclared threshold, an answer is
+accepted when its score is at least the threshold. Accepted mistakes cost
+`1 - label`; reviewed answers incur the configured fixed review cost. RADAR
+averages that bounded loss within each prompt.
+
+For a declared loss limit `r`, the evidence increment is `r - prompt_loss`.
+A fixed mixture of nonnegative betting processes tests whether expected
+prompt-level loss is at least `r`. The threshold is adjusted for the complete
+fixed threshold family. Among simultaneously certified candidates, RADAR
+selects maximum observed coverage; coverage depends only on frozen scores and
+thresholds, not policy labels. If no candidate crosses the threshold, no
+policy is certified.
+
+This guarantee requires independent prompt clusters, a threshold family,
+review cost, loss limit, stakes, model, and prompt order fixed independently of
+policy outcomes. The optional sequential count uses first prompt occurrence.
+Conditional accepted error is a descriptive ratio and is not certified.
+
+## Calibration diagnostics
+
+Calibration reports contain prompt-weighted Brier score, ECE, maximum
+calibration error, signed mean bias, exact bin boundaries, nonempty-bin count,
+and minimum prompt mass. Bins can be fixed-width, weighted-quantile, or use a
+deterministic cube-root count based on independent prompts.
+
+Optional confidence intervals resample complete prompt clusters and retain the
+realized bin boundaries. They are deterministic for a configured seed and
+bounded draw count, but remain descriptive bootstrap intervals. They are not
+finite-sample adoption or policy certificates, and ECE/MCE remain
+bin-dependent.
+
 ## Diagnose after recalibration
 
 The residual audit tests whether `(Y - score)` has a nonzero mean aligned with
