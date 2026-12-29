@@ -123,6 +123,7 @@ def test_doctor_covers_all_public_collection_examples(monkeypatch) -> None:
         "AZURE_OPENAI_API_KEY",
         "BASETEN_API_KEY",
         "COREWEAVE_API_KEY",
+        "DATABRICKS_TOKEN",
         "GEMINI_API_KEY",
         "GOOGLE_OAUTH_ACCESS_TOKEN",
         "HF_TOKEN",
@@ -144,6 +145,10 @@ def test_doctor_covers_all_public_collection_examples(monkeypatch) -> None:
         backend_name, provider = backend_identity(load_collection_config(config).backend)
         assert backend_name
         assert provider
+    private_cluster = doctor(examples / "private-kubernetes.yaml")
+    assert any(
+        check.name == "transport" and check.status == "warning" for check in private_cluster.checks
+    )
 
 
 def test_doctor_reports_invalid_configuration(tmp_path) -> None:

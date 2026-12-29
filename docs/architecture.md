@@ -50,6 +50,11 @@ installs, or enables third-party plugins. `radar doctor` validates local
 configuration, data, dependencies, and named credential availability without
 contacting an endpoint.
 
+Discovery classifies integrations as hosted APIs, managed endpoints,
+self-hosted servers, or local models. The same OpenAI-compatible adapter
+serves VM, container, Slurm, Ray Serve, and Kubernetes runtimes; presets carry
+only safe defaults and capability metadata, never deployment orchestration.
+
 Collection recovery uses a private append-only JSONL checkpoint. Its header
 binds the package version, configuration hash, exact prompt-file hash, sample
 count, and response-retention policy. Resumption reuses only validated

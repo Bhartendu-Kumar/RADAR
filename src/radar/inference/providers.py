@@ -6,6 +6,8 @@ import importlib.util
 from dataclasses import asdict, dataclass
 from typing import Literal
 
+DeploymentClass = Literal["hosted_api", "managed_endpoint", "self_hosted", "local_model"]
+
 
 @dataclass(frozen=True, slots=True)
 class ProviderInfo:
@@ -27,10 +29,22 @@ class ProviderInfo:
     token_logprobs: Literal["yes", "no", "model_dependent"]
     hidden_states: bool
     self_hosted: bool = False
+    deployment: DeploymentClass = "hosted_api"
+    air_gapped: bool = False
     default_request_logprobs: bool = False
     max_tokens_field: Literal["max_tokens", "max_completion_tokens"] = "max_tokens"
     logprob_format: Literal["openai", "legacy"] = "openai"
     seed_supported: bool = True
+
+    def __post_init__(self) -> None:
+        deployments = {"hosted_api", "managed_endpoint", "self_hosted", "local_model"}
+        if self.deployment not in deployments:
+            raise ValueError(f"invalid provider deployment class: {self.deployment}")
+        local = self.deployment in {"self_hosted", "local_model"}
+        if self.self_hosted != local:
+            raise ValueError(f"provider {self.type} has inconsistent self-hosted metadata")
+        if self.air_gapped and not local:
+            raise ValueError(f"provider {self.type} cannot be air-gapped")
 
 
 _OPENAI_COMPATIBLE = (
@@ -157,6 +171,7 @@ _OPENAI_COMPATIBLE = (
         "RUNPOD_API_KEY",
         "yes",
         False,
+        deployment="managed_endpoint",
         default_request_logprobs=True,
     ),
     ProviderInfo(
@@ -167,6 +182,7 @@ _OPENAI_COMPATIBLE = (
         "MODAL_PROXY_TOKEN",
         "model_dependent",
         False,
+        deployment="managed_endpoint",
     ),
     ProviderInfo(
         "baseten",
@@ -176,6 +192,7 @@ _OPENAI_COMPATIBLE = (
         "BASETEN_API_KEY",
         "model_dependent",
         False,
+        deployment="managed_endpoint",
     ),
     ProviderInfo(
         "baseten_deployment",
@@ -185,6 +202,7 @@ _OPENAI_COMPATIBLE = (
         "BASETEN_API_KEY",
         "model_dependent",
         False,
+        deployment="managed_endpoint",
     ),
     ProviderInfo(
         "huggingface_endpoint",
@@ -194,6 +212,7 @@ _OPENAI_COMPATIBLE = (
         "HF_TOKEN",
         "model_dependent",
         False,
+        deployment="managed_endpoint",
     ),
     ProviderInfo(
         "coreweave",
@@ -203,6 +222,7 @@ _OPENAI_COMPATIBLE = (
         "COREWEAVE_API_KEY",
         "yes",
         False,
+        deployment="managed_endpoint",
         default_request_logprobs=True,
     ),
     ProviderInfo(
@@ -213,6 +233,7 @@ _OPENAI_COMPATIBLE = (
         "COREWEAVE_API_KEY",
         "model_dependent",
         False,
+        deployment="managed_endpoint",
     ),
     ProviderInfo(
         "bentoml",
@@ -223,6 +244,8 @@ _OPENAI_COMPATIBLE = (
         "model_dependent",
         False,
         self_hosted=True,
+        deployment="self_hosted",
+        air_gapped=True,
     ),
     ProviderInfo(
         "lambda_vllm",
@@ -233,7 +256,49 @@ _OPENAI_COMPATIBLE = (
         "yes",
         False,
         self_hosted=True,
+        deployment="self_hosted",
+        air_gapped=True,
         default_request_logprobs=True,
+    ),
+    ProviderInfo(
+        "databricks",
+        "Databricks Model Serving",
+        "openai_compatible",
+        None,
+        "DATABRICKS_TOKEN",
+        "model_dependent",
+        False,
+        deployment="managed_endpoint",
+    ),
+    ProviderInfo(
+        "azure_ai_foundry",
+        "Microsoft Foundry OpenAI-Compatible Endpoint",
+        "openai_compatible",
+        None,
+        "AZURE_OPENAI_API_KEY",
+        "model_dependent",
+        False,
+        deployment="managed_endpoint",
+    ),
+    ProviderInfo(
+        "cloudflare_workers_ai",
+        "Cloudflare Workers AI",
+        "openai_compatible",
+        None,
+        "CLOUDFLARE_API_TOKEN",
+        "model_dependent",
+        False,
+        deployment="managed_endpoint",
+    ),
+    ProviderInfo(
+        "snowflake_cortex",
+        "Snowflake Cortex",
+        "openai_compatible",
+        None,
+        "SNOWFLAKE_TOKEN",
+        "model_dependent",
+        False,
+        deployment="managed_endpoint",
     ),
     ProviderInfo(
         "perplexity",
@@ -263,6 +328,8 @@ _OPENAI_COMPATIBLE = (
         "yes",
         False,
         self_hosted=True,
+        deployment="self_hosted",
+        air_gapped=True,
         default_request_logprobs=True,
     ),
     ProviderInfo(
@@ -274,6 +341,8 @@ _OPENAI_COMPATIBLE = (
         "yes",
         False,
         self_hosted=True,
+        deployment="self_hosted",
+        air_gapped=True,
         default_request_logprobs=True,
     ),
     ProviderInfo(
@@ -285,6 +354,8 @@ _OPENAI_COMPATIBLE = (
         "yes",
         False,
         self_hosted=True,
+        deployment="self_hosted",
+        air_gapped=True,
         default_request_logprobs=True,
     ),
     ProviderInfo(
@@ -296,6 +367,8 @@ _OPENAI_COMPATIBLE = (
         "yes",
         False,
         self_hosted=True,
+        deployment="self_hosted",
+        air_gapped=True,
         default_request_logprobs=True,
     ),
     ProviderInfo(
@@ -307,6 +380,104 @@ _OPENAI_COMPATIBLE = (
         "model_dependent",
         False,
         self_hosted=True,
+        deployment="self_hosted",
+        air_gapped=True,
+    ),
+    ProviderInfo(
+        "llama_cpp",
+        "llama.cpp Server",
+        "openai_compatible",
+        "http://localhost:8080/v1",
+        "none",
+        "model_dependent",
+        False,
+        self_hosted=True,
+        deployment="self_hosted",
+        air_gapped=True,
+    ),
+    ProviderInfo(
+        "localai",
+        "LocalAI",
+        "openai_compatible",
+        "http://localhost:8080/v1",
+        "none",
+        "model_dependent",
+        False,
+        self_hosted=True,
+        deployment="self_hosted",
+        air_gapped=True,
+    ),
+    ProviderInfo(
+        "tensorrt_llm",
+        "NVIDIA TensorRT-LLM Server",
+        "openai_compatible",
+        "http://localhost:8000/v1",
+        "none",
+        "model_dependent",
+        False,
+        self_hosted=True,
+        deployment="self_hosted",
+        air_gapped=True,
+    ),
+    ProviderInfo(
+        "ray_serve",
+        "Ray Serve LLM",
+        "openai_compatible",
+        "http://localhost:8000/v1",
+        "none",
+        "model_dependent",
+        False,
+        self_hosted=True,
+        deployment="self_hosted",
+        air_gapped=True,
+    ),
+    ProviderInfo(
+        "kserve",
+        "KServe Generative Inference",
+        "openai_compatible",
+        None,
+        "none",
+        "model_dependent",
+        False,
+        self_hosted=True,
+        deployment="self_hosted",
+        air_gapped=True,
+    ),
+    ProviderInfo(
+        "litellm",
+        "LiteLLM Proxy",
+        "openai_compatible",
+        "http://localhost:4000/v1",
+        "none",
+        "model_dependent",
+        False,
+        self_hosted=True,
+        deployment="self_hosted",
+        air_gapped=True,
+    ),
+    ProviderInfo(
+        "nvidia_nim_local",
+        "Self-Hosted NVIDIA NIM",
+        "openai_compatible",
+        "http://localhost:8000/v1",
+        "none",
+        "model_dependent",
+        False,
+        self_hosted=True,
+        deployment="self_hosted",
+        air_gapped=True,
+    ),
+    ProviderInfo(
+        "mlx_lm",
+        "MLX-LM Server",
+        "openai_compatible",
+        "http://localhost:8080/v1",
+        "none",
+        "model_dependent",
+        False,
+        self_hosted=True,
+        deployment="self_hosted",
+        air_gapped=True,
     ),
 )
 
@@ -319,6 +490,7 @@ _NATIVE = (
         "AZURE_OPENAI_API_KEY or AZURE_OPENAI_BEARER_TOKEN",
         "model_dependent",
         False,
+        deployment="managed_endpoint",
         default_request_logprobs=True,
     ),
     ProviderInfo(
@@ -348,6 +520,7 @@ _NATIVE = (
         "Application Default Credentials or GOOGLE_OAUTH_ACCESS_TOKEN",
         "model_dependent",
         False,
+        deployment="managed_endpoint",
         default_request_logprobs=True,
     ),
     ProviderInfo(
@@ -367,6 +540,7 @@ _NATIVE = (
         "AWS default credential chain",
         "model_dependent",
         False,
+        deployment="managed_endpoint",
     ),
     ProviderInfo(
         "azure_ml",
@@ -376,6 +550,7 @@ _NATIVE = (
         "AZUREML_ENDPOINT_CREDENTIAL",
         "model_dependent",
         False,
+        deployment="managed_endpoint",
     ),
     ProviderInfo(
         "vertex_endpoint",
@@ -385,6 +560,7 @@ _NATIVE = (
         "Application Default Credentials or GOOGLE_OAUTH_ACCESS_TOKEN",
         "model_dependent",
         False,
+        deployment="managed_endpoint",
     ),
     ProviderInfo(
         "transformers",
@@ -395,6 +571,8 @@ _NATIVE = (
         "yes",
         True,
         self_hosted=True,
+        deployment="local_model",
+        air_gapped=True,
         default_request_logprobs=True,
     ),
 )

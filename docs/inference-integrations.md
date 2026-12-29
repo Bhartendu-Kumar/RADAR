@@ -7,7 +7,7 @@ required when scores and features already exist.
 ## Install and discover
 
 ```bash
-WHEEL="https://github.com/Bhartendu-Kumar/RADAR/releases/download/v0.5.0/radar_calibration-0.5.0-py3-none-any.whl"
+WHEEL="https://github.com/Bhartendu-Kumar/RADAR/releases/download/v0.6.0/radar_calibration-0.6.0-py3-none-any.whl"
 
 # All hosted/native HTTP providers, Google ADC, and Bedrock
 python -m pip install "radar-calibration[providers] @ ${WHEEL}"
@@ -23,6 +23,7 @@ python -m pip install "radar-calibration[transformers] @ ${WHEEL}"
 # Human-readable readiness or stable machine-readable discovery
 radar providers --format table
 radar providers --status
+radar providers --deployment self_hosted --format table
 ```
 
 Provider presets supply the public base URL and conventional credential
@@ -37,6 +38,21 @@ sources, and checks output safety without making a network request. Use
 `--format json` for automation.
 
 ## Capability matrix
+
+RADAR models infrastructure as four deployment classes:
+
+| Deployment class | Covered environments |
+|---|---|
+| `local_model` | Pre-staged Transformers/safetensors on CPU, CUDA, or MPS; can be fully air-gapped |
+| `self_hosted` | Workstation, VM, Docker/Podman, bare metal, Slurm, Ray Serve, or Kubernetes GPU servers and gateways |
+| `managed_endpoint` | SageMaker, Azure ML/AI Foundry, Vertex custom endpoints, Databricks, RunPod, Modal, Baseten, CoreWeave, HF endpoints, Cloudflare Workers AI, and Snowflake Cortex |
+| `hosted_api` | Shared provider APIs such as OpenAI, Anthropic, Bedrock, Gemini, OpenRouter, Together, Fireworks, Groq, and Mistral |
+
+This is protocol coverage, not infrastructure provisioning. RADAR does not
+create clusters, deploy containers, choose accelerators, or discover cloud
+resources. A runtime is plug-and-play when it exposes the documented native
+contract or an OpenAI-compatible chat-completions endpoint. Proprietary
+contracts remain available through the typed Python adapter interface.
 
 `Yes` means the protocol has a usable token-logprob contract. `Model` means
 support depends on the selected model, deployment, or upstream route. A
@@ -73,6 +89,10 @@ maintained view, while the provider's documentation remains authoritative.
 | `baseten_deployment` | Baseten dedicated model | `BASETEN_API_KEY` | Model | No |
 | `coreweave` | CoreWeave Serverless Inference | `COREWEAVE_API_KEY` | Yes | No |
 | `coreweave_deployment` | CoreWeave dedicated gateway | `COREWEAVE_API_KEY` | Model | No |
+| `databricks` | Databricks Model Serving | `DATABRICKS_TOKEN` | Model | No |
+| `azure_ai_foundry` | Microsoft Foundry `/openai/v1` endpoint | `AZURE_OPENAI_API_KEY` | Model | No |
+| `cloudflare_workers_ai` | Cloudflare Workers AI | `CLOUDFLARE_API_TOKEN` | Model | No |
+| `snowflake_cortex` | Snowflake Cortex compatibility endpoint | `SNOWFLAKE_TOKEN` | Model | No |
 | `bentoml` | User-deployed BentoML/vLLM service | deployment-specific | Model | No |
 | `lambda_vllm` | Secured vLLM on a Lambda GPU VM | deployment-specific | Yes | No |
 | `perplexity` | OpenAI-compatible preset | `PERPLEXITY_API_KEY` | No | No |
@@ -82,6 +102,14 @@ maintained view, while the provider's documentation remains authoritative.
 | `tgi` | Local OpenAI-compatible server | none by default | Yes | No |
 | `ollama` | Local OpenAI-compatible server | none by default | Yes | No |
 | `lm_studio` | Local OpenAI-compatible server | none by default | Model | No |
+| `llama_cpp` | llama.cpp server | none by default | Model | No |
+| `localai` | LocalAI server | none by default | Model | No |
+| `tensorrt_llm` | TensorRT-LLM OpenAI-compatible server | none by default | Model | No |
+| `ray_serve` | Ray Serve LLM | none by default | Model | No |
+| `kserve` | KServe generative inference service | none by default | Model | No |
+| `litellm` | LiteLLM proxy | none by default | Model | No |
+| `nvidia_nim_local` | Self-hosted NVIDIA NIM | none by default | Model | No |
+| `mlx_lm` | MLX-LM server | none by default | Model | No |
 
 Presets are protocol integrations, not promises that every model accepts every
 generation field. RADAR omits redundant `n=1` and default `top_p=1` fields,
@@ -117,6 +145,9 @@ Complete, validation-tested configurations are under
 | CoreWeave | `coreweave.yaml` | set model and `COREWEAVE_API_KEY` |
 | BentoML | `bentoml.yaml` | set deployment URL/model and its bearer-key environment |
 | Lambda GPU VM | `lambda-vllm.yaml` | expose vLLM through authenticated HTTPS |
+| Databricks | `databricks.yaml` | set workspace serving URL, endpoint name, and `DATABRICKS_TOKEN` |
+| Microsoft Foundry | `azure-ai-foundry.yaml` | set the resource `/openai/v1` endpoint, deployment, and `AZURE_OPENAI_API_KEY` |
+| Private Kubernetes/KServe | `private-kubernetes.yaml` | set internal service URL and served model |
 | OpenRouter | `openrouter.yaml` | set model and `OPENROUTER_API_KEY` |
 | vLLM | `vllm.yaml` | serve the model at `http://localhost:8000/v1` |
 
@@ -181,6 +212,37 @@ RADAR rejects reserved transport/auth headers in `extra_headers_env`; use
 and SageMaker use their native adapters because their signing, URLs, or
 payload transport are not portable OpenAI HTTP.
 
+## Air-gapped and private-cluster operation
+
+For in-process inference, pre-stage the wheel, its dependencies, tokenizer,
+configuration, and safetensors model directory inside the boundary. Keep
+`local_files_only: true`; RADAR also forces `trust_remote_code: false` and
+safetensors-only loading. Operators can additionally set the standard
+`HF_HUB_OFFLINE=1` and `TRANSFORMERS_OFFLINE=1` environment controls.
+
+For multi-GPU or Kubernetes inference, expose vLLM, SGLang, TGI,
+TensorRT-LLM, Ray Serve, KServe, LocalAI, llama.cpp, self-hosted NVIDIA NIM,
+MLX-LM, or another compatible server inside the boundary. Prefer internal
+HTTPS. When a physically isolated cluster has no TLS termination, cleartext
+HTTP requires all of:
+
+```yaml
+backend:
+  type: kserve
+  model: my-served-model
+  base_url: http://vllm.radar.svc.cluster.local:8000/v1
+  api_key_env: null
+  allow_insecure_http: true
+```
+
+The override is rejected if an API-key environment, organization environment,
+or custom environment-backed header is configured. Prompts and responses are
+still cleartext on that network, and `radar doctor` emits a warning. The flag
+does not make a public endpoint safe and should never replace internal TLS.
+For internal TLS, the HTTP client honors standard environment configuration
+such as `SSL_CERT_FILE`, `HTTPS_PROXY`, and `NO_PROXY`; those values are not
+copied into RADAR artifacts.
+
 ## Confidence signals
 
 Use token signals only when the exact provider/model returns generated-token
@@ -231,10 +293,10 @@ radar collect examples/inference/anthropic.yaml --resume
 
 Configuration is strict and non-executable. Secrets are resolved from named
 environment variables only at request time and are never written to summaries
-or CSV files. Non-local HTTP endpoints require HTTPS; URL user information,
-queries, and fragments are rejected. Responses are streamed with a 16 MiB
-limit, provider response bodies are not copied into errors, and transient
-retries are bounded. Response text is omitted unless
+or CSV files. Non-local HTTP endpoints require HTTPS unless the explicit credential-free
+private-cluster override is enabled; URL user information, queries, and
+fragments are rejected. Responses are streamed with a 16 MiB limit, provider
+response bodies are not copied into errors, and transient retries are bounded. Response text is omitted unless
 `collection.include_response_text: true` is explicit.
 
 Every attempt writes an append-safe owner-only checkpoint that binds the

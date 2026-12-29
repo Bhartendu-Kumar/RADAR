@@ -8,7 +8,7 @@ Create a clean environment and install the immutable release artifact:
 python -m venv .venv
 source .venv/bin/activate
 python -m pip install \
-  "radar-calibration @ https://github.com/Bhartendu-Kumar/RADAR/releases/download/v0.5.0/radar_calibration-0.5.0-py3-none-any.whl"
+  "radar-calibration @ https://github.com/Bhartendu-Kumar/RADAR/releases/download/v0.6.0/radar_calibration-0.6.0-py3-none-any.whl"
 ```
 
 Run the complete method without credentials or network access:
