@@ -6,7 +6,7 @@ import asyncio
 import threading
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 import numpy as np
 
@@ -117,7 +117,10 @@ class TransformersBackend:
                     "auto" if config.dtype == "auto" else getattr(self._torch, config.dtype)
                 ),
             }
-            model = AutoModelForCausalLM.from_pretrained(config.model, **model_loading)
+            model = cast(
+                Any,
+                AutoModelForCausalLM.from_pretrained(config.model, **model_loading),
+            )
         if model is None or tokenizer is None:
             raise InferenceError("model and tokenizer initialization failed")
         self._model = model

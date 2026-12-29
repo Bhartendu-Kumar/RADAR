@@ -71,6 +71,7 @@ class AuditReport:
 
     def to_dict(self) -> dict[str, Any]:
         return {
+            "schema": "radar-diagnosis-report-v1",
             "statistic": self.statistic,
             "scaled_statistic": self.scaled_statistic,
             "p_value": self.p_value,

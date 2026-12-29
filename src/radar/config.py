@@ -24,11 +24,13 @@ class DataPaths:
     audit: Path
     probe_train: Path | None = None
     reference: Path | None = None
+    policy: Path | None = None
 
     def as_roles(self) -> dict[str, Path]:
         values = {
             "probe_train": self.probe_train,
             "reference": self.reference,
+            "policy": self.policy,
             "repair": self.repair,
             "adoption": self.adoption,
             "audit": self.audit,
@@ -54,8 +56,21 @@ class AdoptionConfig:
 
 
 @dataclass(frozen=True, slots=True)
+class PolicyConfig:
+    thresholds: tuple[float, ...]
+    review_cost: float
+    loss_limit: float
+    alpha: float = 0.05
+    stakes: tuple[float, ...] = DEFAULT_STAKES
+
+
+@dataclass(frozen=True, slots=True)
 class MetricConfig:
     bins: int = 10
+    bin_strategy: str = "uniform"
+    bootstrap_draws: int = 0
+    bootstrap_seed: int = 2027
+    confidence_level: float = 0.95
     review_costs: tuple[float, ...] = (0.05, 0.10, 0.20)
 
 
@@ -75,6 +90,7 @@ class PipelineConfig:
     probe: ProbeConfig
     repair: RepairConfig
     adoption: AdoptionConfig
+    policy: PolicyConfig | None
     audit: AuditConfig
     metrics: MetricConfig
     drift: DriftConfig
@@ -93,6 +109,7 @@ def load_config(path: str | Path) -> PipelineConfig:
             "probe",
             "repair",
             "adoption",
+            "policy",
             "audit",
             "metrics",
             "drift",
@@ -109,7 +126,7 @@ def load_config(path: str | Path) -> PipelineConfig:
     data_raw = _mapping(
         root["data"],
         "data",
-        allowed={"probe_train", "reference", "repair", "adoption", "audit"},
+        allowed={"probe_train", "reference", "policy", "repair", "adoption", "audit"},
         required={"repair", "adoption", "audit"},
     )
     data = DataPaths(
@@ -122,6 +139,11 @@ def load_config(path: str | Path) -> PipelineConfig:
             None
             if data_raw.get("reference") is None
             else _path(data_raw["reference"], "data.reference", base)
+        ),
+        policy=(
+            None
+            if data_raw.get("policy") is None
+            else _path(data_raw["policy"], "data.policy", base)
         ),
         repair=_path(data_raw["repair"], "data.repair", base),
         adoption=_path(data_raw["adoption"], "data.adoption", base),
@@ -180,6 +202,74 @@ def load_config(path: str | Path) -> PipelineConfig:
         raise ConfigurationError("adoption.stakes must be unique")
     adoption = AdoptionConfig(alpha=alpha, stakes=stakes)
 
+    policy: PolicyConfig | None = None
+    if "policy" in root:
+        policy_raw = _mapping(
+            root["policy"],
+            "policy",
+            allowed={"thresholds", "review_cost", "loss_limit", "alpha", "stakes"},
+            required={"thresholds", "review_cost", "loss_limit"},
+        )
+        if data.policy is None:
+            raise ConfigurationError("data.policy is required when policy is configured")
+        thresholds_value = policy_raw["thresholds"]
+        if not isinstance(thresholds_value, list) or not thresholds_value:
+            raise ConfigurationError("policy.thresholds must be a nonempty list")
+        thresholds = tuple(
+            _number(
+                value,
+                "policy.thresholds item",
+                low=0.0,
+                high=1.0,
+                inclusive=True,
+            )
+            for value in thresholds_value
+        )
+        if len(set(thresholds)) != len(thresholds):
+            raise ConfigurationError("policy.thresholds must be unique")
+        policy_stakes_value = policy_raw.get("stakes", list(DEFAULT_STAKES))
+        if not isinstance(policy_stakes_value, list) or not policy_stakes_value:
+            raise ConfigurationError("policy.stakes must be a nonempty list")
+        policy_stakes = tuple(
+            _number(
+                value,
+                "policy.stakes item",
+                low=0.0,
+                high=1.0,
+                inclusive=False,
+            )
+            for value in policy_stakes_value
+        )
+        if len(set(policy_stakes)) != len(policy_stakes):
+            raise ConfigurationError("policy.stakes must be unique")
+        policy = PolicyConfig(
+            thresholds=thresholds,
+            review_cost=_number(
+                policy_raw["review_cost"],
+                "policy.review_cost",
+                low=0.0,
+                high=1.0,
+                inclusive=True,
+            ),
+            loss_limit=_number(
+                policy_raw["loss_limit"],
+                "policy.loss_limit",
+                low=0.0,
+                high=1.0,
+                inclusive=False,
+            ),
+            alpha=_number(
+                policy_raw.get("alpha", 0.05),
+                "policy.alpha",
+                low=0.0,
+                high=1.0,
+                inclusive=False,
+            ),
+            stakes=policy_stakes,
+        )
+    elif data.policy is not None:
+        raise ConfigurationError("policy configuration is required when data.policy is set")
+
     audit_raw = _mapping(
         root.get("audit"),
         "audit",
@@ -221,8 +311,32 @@ def load_config(path: str | Path) -> PipelineConfig:
         seed=_integer(audit_raw.get("seed", 2027), "audit.seed", minimum=0),
     )
 
-    metrics_raw = _mapping(root.get("metrics"), "metrics", allowed={"bins", "review_costs"})
+    metrics_raw = _mapping(
+        root.get("metrics"),
+        "metrics",
+        allowed={
+            "bins",
+            "bin_strategy",
+            "bootstrap_draws",
+            "bootstrap_seed",
+            "confidence_level",
+            "review_costs",
+        },
+    )
     bins = _integer(metrics_raw.get("bins", 10), "metrics.bins", minimum=2)
+    bin_strategy = metrics_raw.get("bin_strategy", "uniform")
+    if bin_strategy not in {"uniform", "quantile", "cube_root"}:
+        raise ConfigurationError(
+            "metrics.bin_strategy must be 'uniform', 'quantile', or 'cube_root'"
+        )
+    bootstrap_draws = _integer(
+        metrics_raw.get("bootstrap_draws", 0),
+        "metrics.bootstrap_draws",
+        minimum=0,
+        maximum=100_000,
+    )
+    if 0 < bootstrap_draws < 99:
+        raise ConfigurationError("metrics.bootstrap_draws must be zero or at least 99")
     costs_value = metrics_raw.get("review_costs", [0.05, 0.10, 0.20])
     if not isinstance(costs_value, list) or not costs_value:
         raise ConfigurationError("metrics.review_costs must be a nonempty list")
@@ -232,7 +346,26 @@ def load_config(path: str | Path) -> PipelineConfig:
     )
     if len(set(costs)) != len(costs):
         raise ConfigurationError("metrics.review_costs must be unique")
-    metrics = MetricConfig(bins=bins, review_costs=costs)
+    metrics = MetricConfig(
+        bins=bins,
+        bin_strategy=bin_strategy,
+        bootstrap_draws=bootstrap_draws,
+        bootstrap_seed=_integer(
+            metrics_raw.get("bootstrap_seed", 2027),
+            "metrics.bootstrap_seed",
+            minimum=0,
+        ),
+        confidence_level=_number(
+            metrics_raw.get("confidence_level", 0.95),
+            "metrics.confidence_level",
+            low=0.5,
+            high=1.0,
+            inclusive=True,
+        ),
+        review_costs=costs,
+    )
+    if metrics.confidence_level == 1.0:
+        raise ConfigurationError("metrics.confidence_level must be less than 1")
 
     drift_raw = _mapping(root.get("drift"), "drift", allowed={"enabled", "bins"})
     enabled = drift_raw.get("enabled", True)
@@ -255,6 +388,7 @@ def load_config(path: str | Path) -> PipelineConfig:
         probe=probe,
         repair=repair,
         adoption=adoption,
+        policy=policy,
         audit=audit,
         metrics=metrics,
         drift=drift,

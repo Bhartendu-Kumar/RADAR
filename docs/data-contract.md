@@ -33,8 +33,10 @@ total weight `1 / J`, even when sibling counts differ.
 ## Required separation
 
 The full pipeline rejects any prompt identity shared by `probe_train`,
-`repair`, `adoption`, or `audit`. Keep all siblings in one role. The optional
-reference table is descriptive and is not part of this independence check.
+`repair`, `adoption`, optional `policy`, or `audit`. Keep all siblings in one
+role. Policy labels are read only after the calibrator and threshold family are
+fixed. The optional reference table is descriptive and is not part of this
+independence check.
 
 ## Features
 

@@ -33,6 +33,7 @@ from radar.io import (
     read_columns_with_fingerprint,
 )
 from radar.pipeline import RadarPipeline
+from radar.runs import compare_runs, verify_run
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -83,6 +84,16 @@ def _parser() -> argparse.ArgumentParser:
         help="collect confidence signals from an explicit inference backend",
     )
     collect.add_argument("config", type=Path)
+    collect.add_argument(
+        "--resume",
+        action="store_true",
+        help="reuse an exact-matching private checkpoint and retry unfinished jobs",
+    )
+    collect.add_argument(
+        "--keep-checkpoint",
+        action="store_true",
+        help="retain the private checkpoint after successful collection",
+    )
 
     providers = subparsers.add_parser(
         "providers",
@@ -124,6 +135,19 @@ def _parser() -> argparse.ArgumentParser:
     demo.add_argument("directory", type=Path)
     demo.add_argument("--seed", type=int, default=2027)
     demo.add_argument("--quick", action="store_true", help="use a smaller smoke-test dataset")
+
+    verify = subparsers.add_parser(
+        "verify",
+        help="verify an immutable RADAR run and all artifact digests",
+    )
+    verify.add_argument("run_directory", type=Path)
+
+    compare = subparsers.add_parser(
+        "compare",
+        help="compare two verified RADAR runs descriptively",
+    )
+    compare.add_argument("baseline", type=Path)
+    compare.add_argument("target", type=Path)
     return parser
 
 
@@ -246,10 +270,19 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "apply":
             _apply(args)
         elif args.command == "collect":
-            collection_result = collect(load_collection_config(args.config))
+            collection_result = collect(
+                load_collection_config(args.config),
+                resume=args.resume,
+                keep_checkpoint=args.keep_checkpoint,
+            )
             print(
                 json.dumps(
                     {
+                        "manifest": (
+                            None
+                            if collection_result.manifest_path is None
+                            else str(collection_result.manifest_path)
+                        ),
                         "output": str(collection_result.output_path),
                         "summary": collection_result.summary,
                     },
@@ -288,6 +321,15 @@ def main(argv: list[str] | None = None) -> int:
                         "project_dir": str(result.project_dir),
                         "summary": result.run.summary,
                     },
+                    sort_keys=True,
+                )
+            )
+        elif args.command == "verify":
+            print(json.dumps(verify_run(args.run_directory).to_dict(), sort_keys=True))
+        elif args.command == "compare":
+            print(
+                json.dumps(
+                    compare_runs(args.baseline, args.target),
                     sort_keys=True,
                 )
             )

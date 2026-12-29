@@ -25,6 +25,7 @@ from radar.drift import drift_report
 from radar.errors import ConfigurationError
 from radar.io import load_dataset_with_fingerprint
 from radar.metrics import calibration_report, review_policy_report
+from radar.policy import certify_review_policy
 from radar.probes import LogisticProbe
 from radar.validation import require_distinct_prompt_roles
 
@@ -109,6 +110,14 @@ class RadarPipeline:
             "adoption",
             include_labels=True,
         )
+        policy = (
+            None
+            if config.data.policy is None
+            else load_role(
+                "policy",
+                include_labels=True,
+            )
+        )
         audit = load_role(
             "audit",
             include_labels=True,
@@ -127,6 +136,7 @@ class RadarPipeline:
             probe_train=None if probe_train is None else probe_train.prompt_ids,
             repair=repair.prompt_ids,
             adoption=adoption.prompt_ids,
+            policy=None if policy is None else policy.prompt_ids,
             audit=audit.prompt_ids,
         )
 
@@ -156,17 +166,35 @@ class RadarPipeline:
         selected_model: BaseCalibrator = (
             repair_model if adoption_report.adopted else IdentityCalibrator()
         )
+        policy_report = (
+            None
+            if policy is None or config.policy is None
+            else certify_review_policy(
+                policy,
+                selected_model.predict(policy.scores),
+                thresholds=config.policy.thresholds,
+                review_cost=config.policy.review_cost,
+                loss_limit=config.policy.loss_limit,
+                alpha=config.policy.alpha,
+                stakes=config.policy.stakes,
+            )
+        )
         audit_scores = selected_model.predict(audit.scores)
         diagnosis = clustered_kernel_audit(audit, audit_scores, config=config.audit)
 
+        calibration_options: dict[str, Any] = {
+            "bins": config.metrics.bins,
+            "bin_strategy": config.metrics.bin_strategy,
+            "bootstrap_draws": config.metrics.bootstrap_draws,
+            "bootstrap_seed": config.metrics.bootstrap_seed,
+            "confidence_level": config.metrics.confidence_level,
+        }
         calibration = {
             "adoption_baseline": calibration_report(
-                adoption, adoption.scores, bins=config.metrics.bins
+                adoption, adoption.scores, **calibration_options
             ),
-            "adoption_repair": calibration_report(
-                adoption, repair_scores, bins=config.metrics.bins
-            ),
-            "audit_selected": calibration_report(audit, audit_scores, bins=config.metrics.bins),
+            "adoption_repair": calibration_report(adoption, repair_scores, **calibration_options),
+            "audit_selected": calibration_report(audit, audit_scores, **calibration_options),
         }
         decisions = {
             str(cost): review_policy_report(audit, audit_scores, review_cost=cost)
@@ -187,10 +215,15 @@ class RadarPipeline:
             "adopted": adoption_report.adopted,
             "diagnosis_rejected": diagnosis.rejected,
             "diagnosis_p_value": diagnosis.p_value,
+            "policy_certified": None if policy_report is None else policy_report.certified,
+            "policy_threshold": (
+                None if policy_report is None else policy_report.selected_threshold
+            ),
             "counts": {
                 "probe_train_prompts": (None if probe_train is None else probe_train.prompt_count),
                 "repair_prompts": repair.prompt_count,
                 "adoption_prompts": adoption.prompt_count,
+                "policy_prompts": None if policy is None else policy.prompt_count,
                 "audit_prompts": audit.prompt_count,
             },
         }
@@ -216,9 +249,12 @@ class RadarPipeline:
             if probe_model is not None:
                 bundle.write_json("models/probe.json", probe_model.to_dict())
             bundle.write_json("reports/adoption.json", adoption_report.to_dict())
+            if policy_report is not None:
+                bundle.write_json("reports/policy.json", policy_report.to_dict())
             bundle.write_json("reports/diagnosis.json", diagnosis.to_dict())
             bundle.write_json("reports/calibration.json", calibration)
             bundle.write_json("reports/decisions.json", decisions)
             if drift is not None:
                 bundle.write_json("reports/drift.json", drift)
+            bundle.write_integrity_manifest()
         return RunResult(output_dir=destination, summary=summary)

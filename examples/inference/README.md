@@ -31,7 +31,7 @@ the documented runtime credential, and collect:
 
 ```bash
 python -m pip install \
-  "radar-calibration[providers] @ https://github.com/Bhartendu-Kumar/RADAR/releases/download/v0.4.0/radar_calibration-0.4.0-py3-none-any.whl"
+  "radar-calibration[providers] @ https://github.com/Bhartendu-Kumar/RADAR/releases/download/v0.5.0/radar_calibration-0.5.0-py3-none-any.whl"
 export ANTHROPIC_API_KEY='...'
 radar doctor examples/inference/anthropic.yaml
 radar collect examples/inference/anthropic.yaml
@@ -53,6 +53,9 @@ explicitly to permit Hugging Face resolution; use `HF_TOKEN` for a gated
 model.
 
 Commands write distinct files under ignored `runs/inference/` with owner-only
-permissions on POSIX and refuse to overwrite them. Add labels independently
-and construct prompt-disjoint repair, adoption, and audit tables before
-running the RADAR statistical workflow.
+permissions on POSIX and refuse to overwrite them. Public examples omit
+response text. Interrupted work leaves a private checkpoint and can continue
+with `radar collect CONFIG --resume`; success also writes a sanitized manifest.
+Add labels independently and construct prompt-disjoint repair, adoption,
+optional policy, and audit tables before running the RADAR statistical
+workflow.

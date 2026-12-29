@@ -31,4 +31,4 @@ signals:
 collection:
   samples_per_prompt: 1
   max_concurrency: 1
-  include_response_text: true
+  include_response_text: false

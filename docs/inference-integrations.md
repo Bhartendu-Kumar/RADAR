@@ -7,7 +7,7 @@ required when scores and features already exist.
 ## Install and discover
 
 ```bash
-WHEEL="https://github.com/Bhartendu-Kumar/RADAR/releases/download/v0.4.0/radar_calibration-0.4.0-py3-none-any.whl"
+WHEEL="https://github.com/Bhartendu-Kumar/RADAR/releases/download/v0.5.0/radar_calibration-0.5.0-py3-none-any.whl"
 
 # All hosted/native HTTP providers, Google ADC, and Bedrock
 python -m pip install "radar-calibration[providers] @ ${WHEEL}"
@@ -225,6 +225,8 @@ features. Projection reduces storage but does not anonymize representations.
 
 ```bash
 radar collect examples/inference/anthropic.yaml
+# Retry only unfinished jobs after interruption.
+radar collect examples/inference/anthropic.yaml --resume
 ```
 
 Configuration is strict and non-executable. Secrets are resolved from named
@@ -232,8 +234,16 @@ environment variables only at request time and are never written to summaries
 or CSV files. Non-local HTTP endpoints require HTTPS; URL user information,
 queries, and fragments are rejected. Responses are streamed with a 16 MiB
 limit, provider response bodies are not copied into errors, and transient
-retries are bounded. Output is atomic, private (`0600` on POSIX), ordered, and
-never overwritten.
+retries are bounded. Response text is omitted unless
+`collection.include_response_text: true` is explicit.
+
+Every attempt writes an append-safe owner-only checkpoint that binds the
+package version, configuration digest, exact prompt-file digest, job count,
+and response policy. On interruption it remains available for `--resume`.
+Success atomically publishes the ordered CSV plus a private sanitized manifest
+with exact input/output digests, generation settings, signal choices, and
+resume counts. The checkpoint is removed unless `--keep-checkpoint` is used.
+Outputs and manifests are never overwritten.
 
 Retries after transport failures can repeat a provider request when the remote
 side accepted it before the connection failed. Set `max_retries: 0` when

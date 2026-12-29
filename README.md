@@ -16,6 +16,9 @@ Confidence*. It turns the paper's three stages into one reproducible workflow:
    declared assumptions.
 3. **Diagnose after recalibration** with a feature-aware, prompt-clustered
    kernel audit that respects dependence among answers to the same prompt.
+4. **Certify an optional review policy** on a fresh labeled role. A fixed
+   threshold family receives simultaneous finite-sample policy-loss evidence;
+   RADAR returns no policy when none is certified.
 
 The statistical core does not call an LLM provider, inspect cloud settings,
 download models, or require a GPU. Users can supply ordinary CSV or Parquet
@@ -24,9 +27,9 @@ OpenAI, Anthropic, Gemini, Vertex AI, and Bedrock APIs; maintained
 OpenAI-compatible hosted and GPU-server presets; or local Hugging Face
 Transformers models without coupling provider code to the RADAR method.
 
-> **Release status:** `0.4.0` adds a credential-free packaged demo, offline
-> readiness diagnostics, dependency-aware provider discovery, stable
-> structured errors, and direct sync/async collection entry points. The
+> **Release status:** `0.5.0` adds optional review-policy certification,
+> richer cluster-aware calibration diagnostics, crash-resumable private
+> collection, and cryptographically verifiable/comparable run bundles. The
 > software is suitable for research and evaluation, not a safety
 > certification system.
 
@@ -38,14 +41,14 @@ Install the immutable release wheel directly from GitHub:
 python -m venv .venv
 source .venv/bin/activate
 python -m pip install \
-  "radar-calibration @ https://github.com/Bhartendu-Kumar/RADAR/releases/download/v0.4.0/radar_calibration-0.4.0-py3-none-any.whl"
+  "radar-calibration @ https://github.com/Bhartendu-Kumar/RADAR/releases/download/v0.5.0/radar_calibration-0.5.0-py3-none-any.whl"
 ```
 
 Parquet support is optional:
 
 ```bash
 python -m pip install \
-  "radar-calibration[parquet] @ https://github.com/Bhartendu-Kumar/RADAR/releases/download/v0.4.0/radar_calibration-0.4.0-py3-none-any.whl"
+  "radar-calibration[parquet] @ https://github.com/Bhartendu-Kumar/RADAR/releases/download/v0.5.0/radar_calibration-0.5.0-py3-none-any.whl"
 ```
 
 Inference integrations are separate optional dependencies:
@@ -53,11 +56,11 @@ Inference integrations are separate optional dependencies:
 ```bash
 # All hosted/native API integrations
 python -m pip install \
-  "radar-calibration[providers] @ https://github.com/Bhartendu-Kumar/RADAR/releases/download/v0.4.0/radar_calibration-0.4.0-py3-none-any.whl"
+  "radar-calibration[providers] @ https://github.com/Bhartendu-Kumar/RADAR/releases/download/v0.5.0/radar_calibration-0.5.0-py3-none-any.whl"
 
 # Local Hugging Face causal language models
 python -m pip install \
-  "radar-calibration[transformers] @ https://github.com/Bhartendu-Kumar/RADAR/releases/download/v0.4.0/radar_calibration-0.4.0-py3-none-any.whl"
+  "radar-calibration[transformers] @ https://github.com/Bhartendu-Kumar/RADAR/releases/download/v0.5.0/radar_calibration-0.5.0-py3-none-any.whl"
 
 # Show built-in providers, credential sources, and signal capabilities
 radar providers --format table
@@ -105,6 +108,19 @@ export OPENAI_API_KEY='...'
 radar collect examples/inference/openai-compatible.yaml
 ```
 
+Every collection uses a private append-safe checkpoint. Interrupted work can
+resume only when the package version, configuration hash, exact prompt-file
+hash, and collection shape match:
+
+```bash
+radar collect examples/inference/openai-compatible.yaml --resume
+```
+
+Successful collection atomically publishes the CSV plus a private manifest
+with input/output digests and sanitized generation provenance, then removes
+the checkpoint unless `--keep-checkpoint` is explicit. Response retention is
+opt-in; public examples keep it disabled.
+
 Native adapters cover Azure OpenAI, Anthropic, Gemini, Vertex AI, Bedrock,
 SageMaker, Azure ML online endpoints, and Vertex custom endpoints.
 Presets cover OpenAI, OpenRouter, Together, Fireworks, Groq, DeepSeek,
@@ -147,6 +163,7 @@ The run writes a private-by-default artifact directory containing:
 ```text
 run/
 ├── manifest.json
+├── integrity.json
 ├── summary.json
 ├── models/
 │   ├── probe.json
@@ -157,12 +174,21 @@ run/
     ├── calibration.json
     ├── decisions.json
     ├── diagnosis.json
+    ├── policy.json          # when policy certification is configured
     └── drift.json
 ```
 
 No raw rows, prompt IDs, host paths, environment variables, hardware details,
 or credentials are copied into run artifacts. Input files are represented only
 by their SHA-256 digest and byte size.
+
+Verify every file, schema, model, permission, and digest before consuming a
+run, or compare two verified runs without treating deltas as tests:
+
+```bash
+radar verify run/
+radar compare previous-run/ current-run/
+```
 
 ## Calibrate or recalibrate without the full workflow
 
@@ -207,6 +233,7 @@ The full workflow keeps prompts disjoint across roles:
 | `probe_train` | prompt ID, label, numeric features | Yes | Fit the optional built-in correctness probe |
 | `repair` | prompt ID, score, probe or numeric features | No for PAIC | Fit the target-population scalar repair |
 | `adoption` | prompt ID, score, label | Yes | Certify or reject deployment of the frozen repair |
+| `policy` | prompt ID, score, label | Yes | Optionally certify fixed review thresholds after model selection |
 | `audit` | prompt ID, score, label, numeric features | Yes | Test residual feature-aligned errors |
 | `reference` | prompt ID, score; probe/features when configured | No | Descriptive drift comparison only |
 
@@ -229,6 +256,9 @@ See [the data contract](docs/data-contract.md) and
   features.
 - **Diagnosis not rejected** is not proof of calibration, semantic correctness,
   safety, or absence of other failure modes.
+- **Policy certified** means prompt-level expected review loss for the selected
+  fixed threshold is below the declared limit under the documented
+  assumptions. Conditional accepted error remains descriptive.
 - **Drift** metrics are descriptive. Distribution shift alone cannot establish
   that a repair helps.
 
@@ -244,12 +274,14 @@ src/radar/
 ├── demo.py         # installed, credential-free end-to-end demonstration
 ├── doctor.py       # offline config/data/dependency/credential diagnostics
 ├── adoption.py     # finite-sample paired-betting gate
+├── policy.py       # optional fixed-family review-policy certification
 ├── audit.py        # prompt-clustered residual kernel audit
 ├── config.py       # strict, non-executable YAML
 ├── data.py         # validated prompt-clustered data model
 ├── drift.py        # descriptive label-free shift summaries
 ├── metrics.py      # prompt-weighted calibration and policy metrics
 ├── pipeline.py     # one end-to-end entry point
+├── runs.py         # bounded bundle verification and comparison
 └── probes.py       # optional provider-neutral logistic probe
 ```
 
