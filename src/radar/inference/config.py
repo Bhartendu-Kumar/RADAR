@@ -13,6 +13,8 @@ from radar.errors import ConfigurationError, ValidationError
 from radar.inference.backends import (
     AnthropicBackend,
     AnthropicConfig,
+    AzureMLBackend,
+    AzureMLConfig,
     AzureOpenAIBackend,
     AzureOpenAIConfig,
     BedrockBackend,
@@ -21,8 +23,12 @@ from radar.inference.backends import (
     GoogleConfig,
     OpenAICompatibleBackend,
     OpenAICompatibleConfig,
+    SageMakerBackend,
+    SageMakerConfig,
     TransformersBackend,
     TransformersConfig,
+    VertexEndpointBackend,
+    VertexEndpointConfig,
 )
 from radar.inference.protocols import FeatureExtractor, InferenceBackend, ScoreExtractor
 from radar.inference.providers import OPENAI_COMPATIBLE_PRESETS
@@ -41,6 +47,9 @@ BackendConfig = (
     | AnthropicConfig
     | GoogleConfig
     | BedrockConfig
+    | SageMakerConfig
+    | AzureMLConfig
+    | VertexEndpointConfig
     | TransformersConfig
 )
 _ENVIRONMENT_NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
@@ -87,6 +96,26 @@ def _required_environment_name(value: object, name: str) -> str:
     return output
 
 
+def _environment_headers(
+    value: object,
+    name: str,
+) -> tuple[tuple[str, str], ...]:
+    if value is None:
+        return ()
+    if not isinstance(value, dict) or not all(
+        isinstance(header, str) and isinstance(environment, str)
+        for header, environment in value.items()
+    ):
+        raise ConfigurationError(f"{name} must map HTTP header names to environment variable names")
+    return tuple(
+        (
+            header,
+            _required_environment_name(environment, f"{name}.{header}"),
+        )
+        for header, environment in value.items()
+    )
+
+
 def _openai_backend(
     raw: dict[str, object],
     provider_type: str,
@@ -108,12 +137,14 @@ def _openai_backend(
             "max_tokens_field",
             "logprob_format",
             "send_temperature",
+            "extra_headers_env",
         },
         required={"type", "model"},
     )
     preset = OPENAI_COMPATIBLE_PRESETS.get(provider_type)
     default_base_url = "https://api.openai.com/v1" if preset is None else preset.default_base_url
-    if default_base_url is None:
+    base_url = values.get("base_url", default_base_url)
+    if base_url is None:
         raise ConfigurationError(f"provider {provider_type} requires backend.base_url")
     default_api_key_env = (
         "OPENAI_API_KEY"
@@ -135,7 +166,7 @@ def _openai_backend(
         return OpenAICompatibleConfig(
             model=values["model"],
             provider=provider_type,
-            base_url=values.get("base_url", default_base_url),
+            base_url=base_url,
             api_key_env=_optional_environment_name(
                 values.get("api_key_env", default_api_key_env),
                 "backend.api_key_env",
@@ -183,6 +214,10 @@ def _openai_backend(
             send_temperature=_boolean(
                 values.get("send_temperature", True),
                 "backend.send_temperature",
+            ),
+            extra_headers_env=_environment_headers(
+                values.get("extra_headers_env"),
+                "backend.extra_headers_env",
             ),
         )
     except ValidationError as exc:
@@ -408,6 +443,212 @@ def _bedrock_backend(raw: dict[str, object]) -> BedrockConfig:
         raise ConfigurationError(str(exc)) from exc
 
 
+def _sagemaker_backend(raw: dict[str, object]) -> SageMakerConfig:
+    values = mapping(
+        raw,
+        "backend",
+        allowed={
+            "type",
+            "endpoint_name",
+            "model",
+            "region",
+            "profile",
+            "target_model",
+            "inference_component",
+            "request_logprobs",
+            "top_logprobs",
+            "max_tokens_field",
+            "send_temperature",
+            "seed_supported",
+        },
+        required={"type", "endpoint_name", "model"},
+    )
+    try:
+        return SageMakerConfig(
+            endpoint_name=values["endpoint_name"],
+            model=values["model"],
+            region=values.get("region"),
+            profile=values.get("profile"),
+            target_model=values.get("target_model"),
+            inference_component=values.get("inference_component"),
+            request_logprobs=_boolean(
+                values.get("request_logprobs", False),
+                "backend.request_logprobs",
+            ),
+            top_logprobs=integer(
+                values.get("top_logprobs", 5),
+                "backend.top_logprobs",
+                minimum=1,
+                maximum=20,
+            ),
+            max_tokens_field=values.get("max_tokens_field", "max_tokens"),
+            send_temperature=_boolean(
+                values.get("send_temperature", True),
+                "backend.send_temperature",
+            ),
+            seed_supported=_boolean(
+                values.get("seed_supported", True),
+                "backend.seed_supported",
+            ),
+        )
+    except ValidationError as exc:
+        raise ConfigurationError(str(exc)) from exc
+
+
+def _azure_ml_backend(raw: dict[str, object]) -> AzureMLConfig:
+    values = mapping(
+        raw,
+        "backend",
+        allowed={
+            "type",
+            "model",
+            "endpoint_url",
+            "credential_env",
+            "deployment",
+            "timeout_seconds",
+            "max_retries",
+            "retry_backoff_seconds",
+            "request_logprobs",
+            "top_logprobs",
+            "max_tokens_field",
+            "send_temperature",
+            "seed_supported",
+        },
+        required={"type", "model", "endpoint_url"},
+    )
+    try:
+        return AzureMLConfig(
+            model=values["model"],
+            endpoint_url=values["endpoint_url"],
+            credential_env=_required_environment_name(
+                values.get("credential_env", "AZUREML_ENDPOINT_CREDENTIAL"),
+                "backend.credential_env",
+            ),
+            deployment=values.get("deployment"),
+            timeout_seconds=number(
+                values.get("timeout_seconds", 60.0),
+                "backend.timeout_seconds",
+                low=0.1,
+                high=3600.0,
+                inclusive=True,
+            ),
+            max_retries=integer(
+                values.get("max_retries", 3),
+                "backend.max_retries",
+                minimum=0,
+                maximum=10,
+            ),
+            retry_backoff_seconds=number(
+                values.get("retry_backoff_seconds", 1.0),
+                "backend.retry_backoff_seconds",
+                low=0.0,
+                high=60.0,
+                inclusive=True,
+            ),
+            request_logprobs=_boolean(
+                values.get("request_logprobs", False),
+                "backend.request_logprobs",
+            ),
+            top_logprobs=integer(
+                values.get("top_logprobs", 5),
+                "backend.top_logprobs",
+                minimum=1,
+                maximum=20,
+            ),
+            max_tokens_field=values.get("max_tokens_field", "max_tokens"),
+            send_temperature=_boolean(
+                values.get("send_temperature", True),
+                "backend.send_temperature",
+            ),
+            seed_supported=_boolean(
+                values.get("seed_supported", True),
+                "backend.seed_supported",
+            ),
+        )
+    except ValidationError as exc:
+        raise ConfigurationError(str(exc)) from exc
+
+
+def _vertex_endpoint_backend(raw: dict[str, object]) -> VertexEndpointConfig:
+    values = mapping(
+        raw,
+        "backend",
+        allowed={
+            "type",
+            "model",
+            "project",
+            "location",
+            "endpoint_id",
+            "mode",
+            "endpoint_url",
+            "access_token_env",
+            "timeout_seconds",
+            "max_retries",
+            "retry_backoff_seconds",
+            "request_logprobs",
+            "top_logprobs",
+            "max_tokens_field",
+            "send_temperature",
+            "seed_supported",
+        },
+        required={"type", "model"},
+    )
+    try:
+        return VertexEndpointConfig(
+            model=values["model"],
+            project=values.get("project"),
+            location=values.get("location", "us-central1"),
+            endpoint_id=values.get("endpoint_id"),
+            mode=values.get("mode", "raw_predict"),
+            endpoint_url=values.get("endpoint_url"),
+            access_token_env=_required_environment_name(
+                values.get("access_token_env", "GOOGLE_OAUTH_ACCESS_TOKEN"),
+                "backend.access_token_env",
+            ),
+            timeout_seconds=number(
+                values.get("timeout_seconds", 60.0),
+                "backend.timeout_seconds",
+                low=0.1,
+                high=3600.0,
+                inclusive=True,
+            ),
+            max_retries=integer(
+                values.get("max_retries", 3),
+                "backend.max_retries",
+                minimum=0,
+                maximum=10,
+            ),
+            retry_backoff_seconds=number(
+                values.get("retry_backoff_seconds", 1.0),
+                "backend.retry_backoff_seconds",
+                low=0.0,
+                high=60.0,
+                inclusive=True,
+            ),
+            request_logprobs=_boolean(
+                values.get("request_logprobs", False),
+                "backend.request_logprobs",
+            ),
+            top_logprobs=integer(
+                values.get("top_logprobs", 5),
+                "backend.top_logprobs",
+                minimum=1,
+                maximum=20,
+            ),
+            max_tokens_field=values.get("max_tokens_field", "max_tokens"),
+            send_temperature=_boolean(
+                values.get("send_temperature", True),
+                "backend.send_temperature",
+            ),
+            seed_supported=_boolean(
+                values.get("seed_supported", True),
+                "backend.seed_supported",
+            ),
+        )
+    except ValidationError as exc:
+        raise ConfigurationError(str(exc)) from exc
+
+
 def _transformers_backend(raw: dict[str, object]) -> TransformersConfig:
     values = mapping(
         raw,
@@ -502,6 +743,12 @@ def load_collection_config(path: str | Path) -> CollectionConfig:
         backend = _google_backend(backend_raw, backend_type)
     elif backend_type == "bedrock":
         backend = _bedrock_backend(backend_raw)
+    elif backend_type == "sagemaker":
+        backend = _sagemaker_backend(backend_raw)
+    elif backend_type == "azure_ml":
+        backend = _azure_ml_backend(backend_raw)
+    elif backend_type == "vertex_endpoint":
+        backend = _vertex_endpoint_backend(backend_raw)
     elif backend_type == "transformers":
         backend = _transformers_backend(backend_raw)
     else:
@@ -510,10 +757,13 @@ def load_collection_config(path: str | Path) -> CollectionConfig:
                 "anthropic",
                 "azure_openai",
                 "bedrock",
+                "sagemaker",
+                "azure_ml",
                 "gemini",
                 "openai_compatible",
                 "transformers",
                 "vertex_ai",
+                "vertex_endpoint",
                 *OPENAI_COMPATIBLE_PRESETS,
             }
         )
@@ -558,7 +808,15 @@ def load_collection_config(path: str | Path) -> CollectionConfig:
     except ValidationError as exc:
         raise ConfigurationError(str(exc)) from exc
     if (
-        isinstance(backend, OpenAICompatibleConfig)
+        isinstance(
+            backend,
+            (
+                OpenAICompatibleConfig,
+                SageMakerConfig,
+                AzureMLConfig,
+                VertexEndpointConfig,
+            ),
+        )
         and generation.seed is not None
         and not backend.seed_supported
     ):
@@ -613,7 +871,17 @@ def load_collection_config(path: str | Path) -> CollectionConfig:
             )
         except ValidationError as exc:
             raise ConfigurationError(str(exc)) from exc
-    if isinstance(backend, (OpenAICompatibleConfig, AzureOpenAIConfig, GoogleConfig)):
+    if isinstance(
+        backend,
+        (
+            OpenAICompatibleConfig,
+            AzureOpenAIConfig,
+            GoogleConfig,
+            SageMakerConfig,
+            AzureMLConfig,
+            VertexEndpointConfig,
+        ),
+    ):
         if hidden_projection is not None:
             raise ConfigurationError(
                 "hidden_projection is available only for the Transformers backend"
@@ -701,6 +969,12 @@ def build_backend(config: BackendConfig) -> InferenceBackend:
         return GoogleBackend(config)
     if isinstance(config, BedrockConfig):
         return BedrockBackend(config)
+    if isinstance(config, SageMakerConfig):
+        return SageMakerBackend(config)
+    if isinstance(config, AzureMLConfig):
+        return AzureMLBackend(config)
+    if isinstance(config, VertexEndpointConfig):
+        return VertexEndpointBackend(config)
     return TransformersBackend(config)
 
 

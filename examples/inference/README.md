@@ -12,6 +12,16 @@ model weights.
 | `gemini.yaml` | Gemini Developer API | token probability |
 | `vertex-ai.yaml` | Vertex AI with ADC or access token | token probability |
 | `bedrock.yaml` | Bedrock Converse with AWS credential chain | verbalized confidence |
+| `sagemaker.yaml` | SageMaker vLLM/LMI with AWS credential chain | verbalized confidence |
+| `azure-ml.yaml` | Azure ML online endpoint | verbalized confidence |
+| `vertex-endpoint.yaml` | Vertex custom vLLM endpoint | verbalized confidence |
+| `runpod.yaml` | RunPod Serverless vLLM | token probability |
+| `modal.yaml` | Modal vLLM with proxy headers | verbalized confidence |
+| `baseten.yaml` | Baseten Model API | verbalized confidence |
+| `huggingface-endpoint.yaml` | Dedicated HF Inference Endpoint | verbalized confidence |
+| `coreweave.yaml` | CoreWeave Serverless | token probability |
+| `bentoml.yaml` | User-deployed BentoML/vLLM | verbalized confidence |
+| `lambda-vllm.yaml` | Secured vLLM on a Lambda GPU VM | token probability |
 | `openrouter.yaml` | Hosted provider preset | verbalized confidence |
 | `vllm.yaml` | Local GPU server preset | token probability |
 | `transformers.yaml` | Local model and hidden states | token probability |

@@ -1,0 +1,25 @@
+version: 1
+input: prompts.jsonl
+output: ../../runs/inference/runpod-observations.csv
+
+backend:
+  type: runpod
+  model: replace-with-served-model-name
+  base_url: https://api.runpod.ai/v2/replace-with-endpoint-id/openai/v1
+  request_logprobs: true
+  top_logprobs: 5
+
+generation:
+  max_new_tokens: 128
+  temperature: 0
+  top_p: 1
+  seed: 2027
+
+signals:
+  score: token_probability
+  token_statistics: true
+
+collection:
+  samples_per_prompt: 1
+  max_concurrency: 4
+  include_response_text: true

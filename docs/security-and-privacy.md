@@ -7,10 +7,10 @@ sensitive. It does not claim to sandbox malicious binary parser exploits.
 
 Controls include:
 
-- no telemetry, provider SDK, cloud control-plane, or subscription APIs;
+- no telemetry or implicit cloud control-plane/subscription discovery;
 - no network access outside the explicit `radar collect` workflow;
 - environment/runtime-only credentials that are never serialized;
-- HTTPS required for non-local OpenAI-compatible endpoints;
+- HTTPS required for every non-local configurable endpoint;
 - remote model code disabled and safetensors required for Transformers loads;
 - strict keys and a size limit for YAML;
 - YAML aliases disabled;
@@ -43,10 +43,13 @@ recommended CSV-injection controls.
 
 Importing RADAR never starts a network request or model download.
 `radar collect` performs only the backend operation declared in its strict
-configuration. OpenAI-compatible credentials are resolved from a named
-environment variable at request time and are not stored on the backend config.
-Local HTTP is allowed for development servers; non-local endpoints require
-HTTPS.
+configuration. API credentials and custom gateway headers are resolved from
+named environment variables at request time and are not stored on backend
+configuration. Vertex uses a named access-token environment or Google
+Application Default Credentials. Bedrock and SageMaker use the standard boto3
+credential chain. These SDKs are instantiated only for an explicitly selected
+backend. Local HTTP is allowed for development servers; non-local endpoints
+require HTTPS.
 
 Transformers defaults to `local_files_only: true`, `trust_remote_code: false`,
 and safetensors-only model loading. Setting `local_files_only: false` is an
@@ -65,5 +68,6 @@ need to be mapped back to source assets.
 ## Dependencies
 
 Pin exact versions in deployment environments and review upstream advisories.
-The project constrains compatible ranges but does not vendor NumPy, SciPy,
-PyYAML, pandas, or PyArrow.
+The project constrains compatible ranges but does not vendor numerical,
+serialization, HTTP, cloud-authentication, model-runtime, or tabular
+dependencies.

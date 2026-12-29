@@ -5,6 +5,25 @@ semantic versioning.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-29
+
+### Added
+
+- Native AWS SageMaker, Azure ML online endpoint, and Vertex custom endpoint
+  adapters for OpenAI-shaped vLLM/LMI containers.
+- Maintained RunPod, Modal, Baseten, Hugging Face Inference Endpoint,
+  CoreWeave, BentoML, and Lambda-hosted vLLM deployment presets.
+- Environment-backed custom gateway headers with reserved-header validation.
+- Bring-your-own-credential cloud examples covering API keys, proxy tokens,
+  AWS credential chains, Google ADC, endpoint URLs, and deployment selectors.
+
+### Changed
+
+- Extracted reusable cancellation-safe SDK execution and Google credential
+  resolution shared by native cloud backends.
+- Provider discovery and documentation now distinguish portable
+  chat-completions deployments from signed/native cloud endpoint contracts.
+
 ## [0.2.0] - 2026-12-28
 
 ### Added

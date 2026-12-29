@@ -1,0 +1,26 @@
+version: 1
+input: prompts.jsonl
+output: ../../runs/inference/lambda-vllm-observations.csv
+
+backend:
+  type: lambda_vllm
+  model: replace-with-served-model-name
+  base_url: https://replace-with-secured-vllm-host/v1
+  api_key_env: VLLM_API_KEY
+  request_logprobs: true
+  top_logprobs: 5
+
+generation:
+  max_new_tokens: 128
+  temperature: 0
+  top_p: 1
+  seed: 2027
+
+signals:
+  score: token_probability
+  token_statistics: true
+
+collection:
+  samples_per_prompt: 1
+  max_concurrency: 4
+  include_response_text: true

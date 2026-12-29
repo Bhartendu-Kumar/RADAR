@@ -122,6 +122,40 @@ def test_openai_compatible_backend_supports_no_logprobs() -> None:
     asyncio.run(client.aclose())
 
 
+def test_openai_backend_resolves_environment_backed_headers(monkeypatch) -> None:
+    monkeypatch.setenv("MODAL_TEST_KEY", "key-value")
+    monkeypatch.setenv("MODAL_TEST_SECRET", "secret-value")
+
+    async def handler(request: httpx.Request) -> httpx.Response:
+        assert request.headers["Modal-Key"] == "key-value"
+        assert request.headers["Modal-Secret"] == "secret-value"
+        return httpx.Response(
+            200,
+            json={"choices": [{"message": {"content": "{}"}}]},
+        )
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    backend = OpenAICompatibleBackend(
+        OpenAICompatibleConfig(
+            model="model",
+            provider="modal",
+            base_url="https://deployment.modal.direct/v1",
+            api_key_env=None,
+            request_logprobs=False,
+            extra_headers_env=(
+                ("Modal-Key", "MODAL_TEST_KEY"),
+                ("Modal-Secret", "MODAL_TEST_SECRET"),
+            ),
+        ),
+        client=client,
+    )
+    assert (
+        asyncio.run(backend.generate(InferenceRequest("p", "question"), GenerationConfig())).text
+        == "{}"
+    )
+    asyncio.run(client.aclose())
+
+
 def test_openai_compatible_validation_and_errors(monkeypatch) -> None:
     with pytest.raises(ValidationError, match="HTTPS"):
         OpenAICompatibleConfig(model="x", base_url="http://example.com/v1")
@@ -159,6 +193,13 @@ def test_openai_compatible_validation_and_errors(monkeypatch) -> None:
         {"model": "x", "logprob_format": "unknown"},
         {"model": "x", "seed_supported": 1},
         {"model": "x", "send_temperature": 1},
+        {"model": "x", "extra_headers_env": (("Authorization", "TOKEN"),)},
+        {"model": "x", "extra_headers_env": (("Bad Header", "TOKEN"),)},
+        {"model": "x", "extra_headers_env": (("X-Test", "bad-name"),)},
+        {
+            "model": "x",
+            "extra_headers_env": (("X-Test", "TOKEN"), ("x-test", "OTHER_TOKEN")),
+        },
     ],
 )
 def test_openai_compatible_config_rejects_invalid_values(arguments) -> None:

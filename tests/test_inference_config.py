@@ -11,11 +11,14 @@ from radar.cli import main
 from radar.errors import ArtifactError, ConfigurationError
 from radar.inference.backends import (
     AnthropicConfig,
+    AzureMLConfig,
     AzureOpenAIConfig,
     BedrockConfig,
     GoogleConfig,
     OpenAICompatibleConfig,
+    SageMakerConfig,
     TransformersConfig,
+    VertexEndpointConfig,
 )
 from radar.inference.config import (
     build_backend,
@@ -157,6 +160,33 @@ collection:
             "  score: verbalized_confidence\n  token_statistics: false",
             BedrockConfig,
         ),
+        (
+            "  type: sagemaker\n  endpoint_name: endpoint\n  model: served-model",
+            "  score: verbalized_confidence\n  token_statistics: false",
+            SageMakerConfig,
+        ),
+        (
+            "  type: azure_ml\n"
+            "  endpoint_url: https://endpoint.example.com/score\n"
+            "  model: served-model",
+            "  score: verbalized_confidence\n  token_statistics: false",
+            AzureMLConfig,
+        ),
+        (
+            "  type: vertex_endpoint\n"
+            "  endpoint_id: endpoint\n"
+            "  project: project\n"
+            "  model: served-model",
+            "  score: verbalized_confidence\n  token_statistics: false",
+            VertexEndpointConfig,
+        ),
+        (
+            "  type: runpod\n"
+            "  base_url: https://api.runpod.ai/v2/endpoint/openai/v1\n"
+            "  model: served-model",
+            "  score: token_probability\n  token_statistics: true",
+            OpenAICompatibleConfig,
+        ),
     ],
 )
 def test_collection_config_loads_provider_backends(
@@ -175,6 +205,9 @@ def test_collection_config_loads_provider_backends(
         assert config.backend.base_url == "https://api.together.ai/v1"
         assert config.backend.logprob_format == "legacy"
         assert config.backend.request_logprobs
+    if backend.startswith("  type: runpod"):
+        assert config.backend.api_key_env == "RUNPOD_API_KEY"
+        assert config.backend.provider == "runpod"
 
 
 def test_provider_capabilities_fail_before_network_access(tmp_path) -> None:
@@ -215,6 +248,37 @@ def test_provider_capabilities_fail_before_network_access(tmp_path) -> None:
 def test_google_backends_reject_inapplicable_settings(tmp_path, backend) -> None:
     with pytest.raises(ConfigurationError, match="unknown keys"):
         load_collection_config(write_config(tmp_path, backend))
+
+
+def test_dynamic_cloud_preset_requires_endpoint_and_loads_headers(tmp_path) -> None:
+    with pytest.raises(ConfigurationError, match="requires backend.base_url"):
+        load_collection_config(
+            write_config(
+                tmp_path,
+                "  type: modal\n  model: served-model",
+                "  score: verbalized_confidence\n  token_statistics: false",
+            )
+        )
+
+    config = load_collection_config(
+        write_config(
+            tmp_path,
+            "  type: modal\n"
+            "  model: served-model\n"
+            "  base_url: https://deployment.modal.direct/v1\n"
+            "  api_key_env: null\n"
+            "  request_logprobs: false\n"
+            "  extra_headers_env:\n"
+            "    Modal-Key: MODAL_TOKEN_ID\n"
+            "    Modal-Secret: MODAL_TOKEN_SECRET",
+            "  score: verbalized_confidence\n  token_statistics: false",
+        )
+    )
+    assert isinstance(config.backend, OpenAICompatibleConfig)
+    assert config.backend.extra_headers_env == (
+        ("Modal-Key", "MODAL_TOKEN_ID"),
+        ("Modal-Secret", "MODAL_TOKEN_SECRET"),
+    )
 
 
 def test_public_collection_examples_are_valid() -> None:

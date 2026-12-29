@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass
 from math import exp, isfinite
 from typing import Any, Literal
@@ -16,6 +17,17 @@ from radar.inference.backends._http import (
     validate_http_controls,
 )
 from radar.inference.types import GenerationConfig, InferenceOutput, InferenceRequest
+
+_HEADER_NAME = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
+_RESERVED_HEADERS = {
+    "authorization",
+    "connection",
+    "content-length",
+    "content-type",
+    "host",
+    "openai-organization",
+    "transfer-encoding",
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -36,6 +48,7 @@ class OpenAICompatibleConfig:
     logprob_format: Literal["openai", "legacy"] = "openai"
     seed_supported: bool = True
     send_temperature: bool = True
+    extra_headers_env: tuple[tuple[str, str], ...] = ()
 
     def __post_init__(self) -> None:
         if not isinstance(self.model, str) or not self.model.strip():
@@ -78,7 +91,32 @@ class OpenAICompatibleConfig:
             raise ValidationError("backend.seed_supported must be Boolean")
         if not isinstance(self.send_temperature, bool):
             raise ValidationError("backend.send_temperature must be Boolean")
+        if not isinstance(self.extra_headers_env, tuple) or len(self.extra_headers_env) > 32:
+            raise ValidationError(
+                "backend.extra_headers_env must contain at most 32 header/environment pairs"
+            )
+        normalized_headers: list[tuple[str, str]] = []
+        seen_headers: set[str] = set()
+        for item in self.extra_headers_env:
+            if not isinstance(item, tuple) or len(item) != 2:
+                raise ValidationError(
+                    "backend.extra_headers_env entries must be header/environment pairs"
+                )
+            header, environment = item
+            if (
+                not isinstance(header, str)
+                or _HEADER_NAME.fullmatch(header) is None
+                or header.lower() in _RESERVED_HEADERS
+                or header.lower() in seen_headers
+            ):
+                raise ValidationError(
+                    "backend.extra_headers_env contains an invalid, duplicate, or reserved header"
+                )
+            validate_environment_name(environment, "backend.extra_headers_env value")
+            seen_headers.add(header.lower())
+            normalized_headers.append((header, environment))
         object.__setattr__(self, "base_url", base_url)
+        object.__setattr__(self, "extra_headers_env", tuple(normalized_headers))
         object.__setattr__(self, "timeout_seconds", timeout)
         object.__setattr__(self, "max_retries", retries)
         object.__setattr__(self, "retry_backoff_seconds", backoff)
@@ -222,6 +260,48 @@ def _parse_compatible_chat_completion(
     )
 
 
+def _build_chat_completion_payload(
+    *,
+    model: str | None,
+    request: InferenceRequest,
+    generation: GenerationConfig,
+    max_tokens_field: Literal["max_tokens", "max_completion_tokens"],
+    send_temperature: bool,
+    seed_supported: bool,
+    provider: str,
+    request_logprobs: bool,
+    top_logprobs: int,
+    logprob_format: Literal["openai", "legacy"] = "openai",
+) -> dict[str, Any]:
+    messages: list[dict[str, str]] = []
+    if request.system_prompt is not None:
+        messages.append({"role": "system", "content": request.system_prompt})
+    messages.append({"role": "user", "content": request.prompt})
+    payload: dict[str, Any] = {
+        "messages": messages,
+        max_tokens_field: generation.max_new_tokens,
+    }
+    if model is not None:
+        payload["model"] = model
+    if send_temperature:
+        payload["temperature"] = generation.temperature
+    if generation.top_p < 1.0:
+        payload["top_p"] = generation.top_p
+    if generation.seed is not None:
+        if not seed_supported:
+            raise InferenceError(f"{provider} does not support deterministic seeds")
+        payload["seed"] = generation.seed
+    if generation.stop:
+        payload["stop"] = list(generation.stop)
+    if request_logprobs:
+        if logprob_format == "legacy":
+            payload["logprobs"] = top_logprobs
+        else:
+            payload["logprobs"] = True
+            payload["top_logprobs"] = top_logprobs
+    return payload
+
+
 class OpenAICompatibleBackend:
     """Collect from a chat-completions endpoint without a provider SDK."""
 
@@ -260,6 +340,13 @@ class OpenAICompatibleBackend:
                     f"{self.config.organization_env}"
                 )
             headers["OpenAI-Organization"] = organization
+        for header, environment in self.config.extra_headers_env:
+            value = os.environ.get(environment)
+            if not value:
+                raise InferenceError(
+                    f"required header environment variable is unset: {environment}"
+                )
+            headers[header] = value
         return headers
 
     async def generate(
@@ -267,31 +354,18 @@ class OpenAICompatibleBackend:
         request: InferenceRequest,
         config: GenerationConfig,
     ) -> InferenceOutput:
-        messages: list[dict[str, str]] = []
-        if request.system_prompt is not None:
-            messages.append({"role": "system", "content": request.system_prompt})
-        messages.append({"role": "user", "content": request.prompt})
-        payload: dict[str, Any] = {
-            "model": self.config.model,
-            "messages": messages,
-            self.config.max_tokens_field: config.max_new_tokens,
-        }
-        if self.config.send_temperature:
-            payload["temperature"] = config.temperature
-        if config.top_p < 1.0:
-            payload["top_p"] = config.top_p
-        if config.seed is not None:
-            if not self.config.seed_supported:
-                raise InferenceError(f"{self.config.provider} does not support deterministic seeds")
-            payload["seed"] = config.seed
-        if config.stop:
-            payload["stop"] = list(config.stop)
-        if self.config.request_logprobs:
-            if self.config.logprob_format == "legacy":
-                payload["logprobs"] = self.config.top_logprobs
-            else:
-                payload["logprobs"] = True
-                payload["top_logprobs"] = self.config.top_logprobs
+        payload = _build_chat_completion_payload(
+            model=self.config.model,
+            request=request,
+            generation=config,
+            max_tokens_field=self.config.max_tokens_field,
+            send_temperature=self.config.send_temperature,
+            seed_supported=self.config.seed_supported,
+            provider=self.config.provider,
+            request_logprobs=self.config.request_logprobs,
+            top_logprobs=self.config.top_logprobs,
+            logprob_format=self.config.logprob_format,
+        )
 
         headers = self._headers()
         parsed = await request_json(
