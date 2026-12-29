@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import asyncio
 import json
 import sys
 from pathlib import Path
@@ -21,10 +20,12 @@ from radar.calibrators import (
     save_calibrator,
 )
 from radar.config import load_config
+from radar.demo import run_demo
+from radar.doctor import DoctorReport, doctor
 from radar.errors import RadarError
 from radar.inference.config import load_collection_config
-from radar.inference.providers import provider_catalog
-from radar.inference.workflow import execute_collection
+from radar.inference.providers import provider_catalog, provider_status_catalog
+from radar.inference.workflow import collect
 from radar.io import (
     ColumnSpec,
     append_csv_predictions,
@@ -40,6 +41,11 @@ def _parser() -> argparse.ArgumentParser:
         description="Repair, Adopt, and Diagnose After Recalibration.",
     )
     parser.add_argument("--version", action="version", version=__version__)
+    parser.add_argument(
+        "--json-errors",
+        action="store_true",
+        help="emit expected failures as stable JSON objects",
+    )
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     validate = subparsers.add_parser("validate", help="validate a pipeline configuration")
@@ -78,10 +84,46 @@ def _parser() -> argparse.ArgumentParser:
     )
     collect.add_argument("config", type=Path)
 
-    subparsers.add_parser(
+    providers = subparsers.add_parser(
         "providers",
         help="list maintained inference providers and capabilities",
     )
+    providers.add_argument(
+        "--provider",
+        choices=tuple(str(record["type"]) for record in provider_catalog()),
+        help="show one provider type",
+    )
+    providers.add_argument(
+        "--protocol",
+        choices=(
+            "openai_compatible",
+            "azure_openai",
+            "anthropic",
+            "google",
+            "bedrock",
+            "sagemaker",
+            "azure_ml",
+            "vertex_endpoint",
+            "transformers",
+        ),
+    )
+    providers.add_argument("--status", action="store_true", help="include local dependency status")
+    providers.add_argument("--format", choices=("json", "table"), default="json")
+
+    diagnose = subparsers.add_parser(
+        "doctor",
+        help="check configuration, data, dependencies, and credentials without network access",
+    )
+    diagnose.add_argument("config", type=Path)
+    diagnose.add_argument("--format", choices=("text", "json"), default="text")
+
+    demo = subparsers.add_parser(
+        "demo",
+        help="create and run a deterministic credential-free RADAR project",
+    )
+    demo.add_argument("directory", type=Path)
+    demo.add_argument("--seed", type=int, default=2027)
+    demo.add_argument("--quick", action="store_true", help="use a smaller smoke-test dataset")
     return parser
 
 
@@ -135,6 +177,53 @@ def _apply(args: argparse.Namespace) -> None:
     print(json.dumps({"output": str(args.output), "rows": len(predictions)}, sort_keys=True))
 
 
+def _provider_records(args: argparse.Namespace) -> tuple[dict[str, object], ...]:
+    records = (
+        provider_status_catalog() if args.status or args.format == "table" else provider_catalog()
+    )
+    return tuple(
+        record
+        for record in records
+        if (args.provider is None or record["type"] == args.provider)
+        and (args.protocol is None or record["protocol"] == args.protocol)
+    )
+
+
+def _print_provider_table(records: tuple[dict[str, object], ...]) -> None:
+    if not records:
+        print("No providers matched.")
+        return
+    headers = ("TYPE", "PROTOCOL", "INSTALLED", "LOGPROBS", "NAME")
+    rows = [
+        (
+            str(record["type"]),
+            str(record["protocol"]),
+            "yes" if record["installed"] else "no",
+            str(record["token_logprobs"]),
+            str(record["display_name"]),
+        )
+        for record in records
+    ]
+    widths = [
+        max(len(headers[index]), *(len(row[index]) for row in rows))
+        for index in range(len(headers))
+    ]
+    print("  ".join(value.ljust(widths[index]) for index, value in enumerate(headers)))
+    print("  ".join("-" * width for width in widths))
+    for row in rows:
+        print("  ".join(value.ljust(widths[index]) for index, value in enumerate(row)))
+
+
+def _print_doctor(report: DoctorReport, output_format: str) -> None:
+    if output_format == "json":
+        print(json.dumps(report.to_dict(), sort_keys=True))
+        return
+    print(f"RADAR doctor: {'ready' if report.ready else 'not ready'} ({report.kind})")
+    labels = {"pass": "PASS", "warning": "WARN", "error": "FAIL"}
+    for check in report.checks:
+        print(f"[{labels[check.status]}] {check.name}: {check.message}")
+
+
 def main(argv: list[str] | None = None) -> int:
     args = _parser().parse_args(argv)
     try:
@@ -157,7 +246,7 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "apply":
             _apply(args)
         elif args.command == "collect":
-            collection_result = asyncio.run(execute_collection(load_collection_config(args.config)))
+            collection_result = collect(load_collection_config(args.config))
             print(
                 json.dumps(
                     {
@@ -168,18 +257,48 @@ def main(argv: list[str] | None = None) -> int:
                 )
             )
         elif args.command == "providers":
+            records = _provider_records(args)
+            if args.format == "table":
+                _print_provider_table(records)
+            else:
+                print(
+                    json.dumps(
+                        {
+                            "schema": (
+                                "radar-provider-status-v1"
+                                if args.status
+                                else "radar-provider-catalog-v1"
+                            ),
+                            "providers": records,
+                        },
+                        sort_keys=True,
+                    )
+                )
+        elif args.command == "doctor":
+            report = doctor(args.config)
+            _print_doctor(report, args.format)
+            return 0 if report.ready else 2
+        elif args.command == "demo":
+            result = run_demo(args.directory, seed=args.seed, quick=args.quick)
             print(
                 json.dumps(
                     {
-                        "schema": "radar-provider-catalog-v1",
-                        "providers": provider_catalog(),
+                        "config": str(result.config_path),
+                        "output_dir": str(result.run.output_dir),
+                        "project_dir": str(result.project_dir),
+                        "summary": result.run.summary,
                     },
                     sort_keys=True,
                 )
             )
         return 0
     except RadarError as exc:
-        print(f"error: {exc}", file=sys.stderr)
+        message = (
+            json.dumps({"error": exc.to_dict()}, sort_keys=True)
+            if args.json_errors
+            else f"error: {exc}"
+        )
+        print(message, file=sys.stderr)
         return 2
 
 

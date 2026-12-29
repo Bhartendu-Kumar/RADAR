@@ -4,7 +4,7 @@ output: ../../runs/inference/transformers-observations.csv
 
 backend:
   type: transformers
-  model: /path/to/local/safetensors-model
+  model: /replace-with-local-safetensors-model
   device: auto
   dtype: auto
   local_files_only: true

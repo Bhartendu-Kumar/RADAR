@@ -51,6 +51,12 @@ credential chain. These SDKs are instantiated only for an explicitly selected
 backend. Local HTTP is allowed for development servers; non-local endpoints
 require HTTPS.
 
+`radar doctor` is offline. It reports whether named credential environment
+variables are set but never reads their values into its report, initializes a
+cloud SDK client, contacts metadata services, or probes an endpoint. AWS and
+Google default credential chains are reported as deferred checks because
+resolving them can involve platform-specific services.
+
 Transformers defaults to `local_files_only: true`, `trust_remote_code: false`,
 and safetensors-only model loading. Setting `local_files_only: false` is an
 explicit request to let Hugging Face resolve model files; gated repositories

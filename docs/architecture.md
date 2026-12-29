@@ -20,6 +20,9 @@ contract.
    a manifest, and publishes artifacts atomically.
 6. **Interfaces** (`cli.py`, package exports) provide the same operations to
    shell and Python users.
+7. **Product diagnostics** (`doctor.py`, `demo.py`) provide an offline
+   readiness check and an installed-wheel first run without adding telemetry
+   or implicit network behavior.
 
 ## Extension points
 
@@ -37,6 +40,11 @@ contract.
 Executable configuration plugins remain intentionally unsupported. They
 complicate provenance, expand the attack surface, and make a public run
 configuration insufficient to describe behavior.
+
+Provider discovery reports capabilities and installed extras but never imports,
+installs, or enables third-party plugins. `radar doctor` validates local
+configuration, data, dependencies, and named credential availability without
+contacting an endpoint.
 
 ## Artifact boundary
 

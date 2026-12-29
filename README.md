@@ -24,37 +24,74 @@ OpenAI, Anthropic, Gemini, Vertex AI, and Bedrock APIs; maintained
 OpenAI-compatible hosted and GPU-server presets; or local Hugging Face
 Transformers models without coupling provider code to the RADAR method.
 
-> **Release status:** `0.3.0` adds bring-your-own-credential configuration for
-> managed APIs, cloud GPU deployments, signed native endpoints, self-hosted
-> servers, and local models. The software is suitable for research and
-> evaluation, not a safety certification system.
+> **Release status:** `0.4.0` adds a credential-free packaged demo, offline
+> readiness diagnostics, dependency-aware provider discovery, stable
+> structured errors, and direct sync/async collection entry points. The
+> software is suitable for research and evaluation, not a safety
+> certification system.
 
 ## Install
+
+Install the immutable release wheel directly from GitHub:
 
 ```bash
 python -m venv .venv
 source .venv/bin/activate
-python -m pip install -e .
+python -m pip install \
+  "radar-calibration @ https://github.com/Bhartendu-Kumar/RADAR/releases/download/v0.4.0/radar_calibration-0.4.0-py3-none-any.whl"
 ```
 
 Parquet support is optional:
 
 ```bash
-python -m pip install -e '.[parquet]'
+python -m pip install \
+  "radar-calibration[parquet] @ https://github.com/Bhartendu-Kumar/RADAR/releases/download/v0.4.0/radar_calibration-0.4.0-py3-none-any.whl"
 ```
 
 Inference integrations are separate optional dependencies:
 
 ```bash
 # All hosted/native API integrations
-python -m pip install -e '.[providers]'
+python -m pip install \
+  "radar-calibration[providers] @ https://github.com/Bhartendu-Kumar/RADAR/releases/download/v0.4.0/radar_calibration-0.4.0-py3-none-any.whl"
 
 # Local Hugging Face causal language models
-python -m pip install -e '.[transformers]'
+python -m pip install \
+  "radar-calibration[transformers] @ https://github.com/Bhartendu-Kumar/RADAR/releases/download/v0.4.0/radar_calibration-0.4.0-py3-none-any.whl"
 
 # Show built-in providers, credential sources, and signal capabilities
-radar providers
+radar providers --format table
 ```
+
+For an editable development checkout, use
+`python -m pip install -e '.[dev,parquet]'`.
+
+## Five-minute offline demo
+
+Run the complete RADAR method without credentials, network access, or a
+repository checkout:
+
+```bash
+radar demo radar-demo
+```
+
+This creates deterministic synthetic prompt-disjoint role data, validates and
+runs repair/adoption/diagnosis, and writes private artifacts under
+`radar-demo/run/`. For a smaller smoke test, add `--quick`.
+
+Before using a real pipeline or collection configuration, run the offline
+preflight:
+
+```bash
+radar doctor path/to/radar.yaml
+radar doctor path/to/collect.yaml --format json
+```
+
+The doctor checks strict configuration, input schemas, prompt separation,
+optional dependencies, named credential sources, unresolved template values,
+and no-overwrite destinations. It never contacts a provider. See the
+[installed-wheel quickstart](docs/quickstart.md) for the complete first-run
+path.
 
 ## Collect model confidence and features
 
@@ -89,7 +126,9 @@ manifests. Custom backends and score/feature extractors implement public Python
 protocols; YAML never imports executable plugins.
 
 See [inference integrations](docs/inference-integrations.md) and the
-[collection examples](examples/inference/README.md).
+[collection examples](examples/inference/README.md). Python applications can
+use `radar.collect(path)` or `await radar.collect_async(path)` with the same
+strict configuration and typed `CollectionResult`.
 
 ## Run the complete workflow
 
@@ -202,6 +241,8 @@ The assumptions and boundaries are detailed in
 src/radar/
 ├── calibrators/    # identity, isotonic, PAIC, Platt, temperature
 ├── inference/      # opt-in backends, signals, collection runner
+├── demo.py         # installed, credential-free end-to-end demonstration
+├── doctor.py       # offline config/data/dependency/credential diagnostics
 ├── adoption.py     # finite-sample paired-betting gate
 ├── audit.py        # prompt-clustered residual kernel audit
 ├── config.py       # strict, non-executable YAML
